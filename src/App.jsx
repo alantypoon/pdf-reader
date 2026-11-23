@@ -1307,6 +1307,7 @@ function App() {
   // Extra paper-type columns shown alongside the primary type
   const [ppYearExtraTypes, setPpYearExtraTypes] = useState([]);
   const [ppYearExtraImages, setPpYearExtraImages] = useState({});
+  const [ppYearPanePages, setPpYearPanePages] = useState({});
   // PP-video data for by-years video toggle
   const [ppVideoSections, setPpVideoSections] = useState([]);
   const [ppVideoLoading, setPpVideoLoading] = useState(false);
@@ -2463,6 +2464,12 @@ function App() {
       });
   }, [materialMode, selectedRoleMode, selectedLanguage, effectivePageSources, selectedViews, ppRelatedImages, ppRelatedLanguage, ppVideoOpen, activePpVideoUrl, ppYearExtraTypes, otherResourcePanes]);
 
+  const setPpYearPanePage = useCallback((sourceKey, page) => {
+    setPpYearPanePages((current) => current[sourceKey] === page
+      ? current
+      : { ...current, [sourceKey]: page });
+  }, []);
+
   const visibleLanguages = useMemo(() => {
     return [...new Set(visiblePanes.map((pane) => pane.language))];
   }, [visiblePanes]);
@@ -3527,8 +3534,25 @@ function App() {
     lastPastPaperSelectionRef.current = signature;
     if (!previous || previous === signature) return;
     setSelectedPage(1);
+    if (materialMode === MATERIAL_PP_YEARS) {
+      setPpYearPanePages(Object.fromEntries(ppYearExtraTypes.map((type) => [`past-paper:${type}`, 1])));
+    }
     clearPastPaperScrollPos();
-  }, [materialMode, pastPaperTopic, pastPaperYear, pastPaperYearType, pastPaperPaperType, clearPastPaperScrollPos]);
+  }, [materialMode, pastPaperTopic, pastPaperYear, pastPaperYearType, pastPaperPaperType, ppYearExtraTypes, clearPastPaperScrollPos]);
+
+  useEffect(() => {
+    if (materialMode !== MATERIAL_PP_YEARS) return;
+    setPpYearPanePages((current) => {
+      let next = current;
+      for (const type of ppYearExtraTypes) {
+        const sourceKey = `past-paper:${type}`;
+        if (Object.prototype.hasOwnProperty.call(next, sourceKey)) continue;
+        if (next === current) next = { ...current };
+        next[sourceKey] = selectedPage;
+      }
+      return next;
+    });
+  }, [materialMode, ppYearExtraTypes, selectedPage]);
 
   // Load past-paper pages when selection changes
   useEffect(() => {
@@ -11446,6 +11470,16 @@ function App() {
                   const language = pane.language;
                   const isMyPaper = pane.viewId === VIEW_MY_PAPER;
                   const isPpRelated = pane.viewId === VIEW_PP_RELATED;
+                  const isPpYearPane = materialMode === MATERIAL_PP_YEARS && pane.viewId === VIEW_PAST_PAPER;
+                  const isPpYearExtra = isPpYearPane && pane.extraType;
+                  const paneCurrentPage = isMyPaper ? myPaperPage : isPpRelated ? ppRelatedPage : isPpYearExtra ? (ppYearPanePages[pane.sourceKey] ?? selectedPage) : selectedPage;
+                  const onPanePageChange = isMyPaper
+                    ? setMyPaperPage
+                    : isPpRelated
+                      ? setPpRelatedPage
+                      : isPpYearExtra
+                        ? (page) => setPpYearPanePage(pane.sourceKey, page)
+                        : setSelectedPage;
                   const src = (isMyPaper || isPpRelated) ? null : effectivePageSources[pane.sourceKey];
                   const isImages = Array.isArray(src);
                   return (
@@ -11456,18 +11490,18 @@ function App() {
                       images={isMyPaper ? myPaperImages : isPpRelated ? ppRelatedImages : isImages ? src : null}
                       title={`${selectedChapter} · ${selectedFile} · ${selectedPage}`}
                       section={null} hideHeader={true}
-                      mode={isMyPaper ? 'scrolling' : displayMode} currentPage={isMyPaper ? myPaperPage : isPpRelated ? ppRelatedPage : selectedPage}
-                      onPageChange={isMyPaper ? setMyPaperPage : isPpRelated ? setPpRelatedPage : setSelectedPage}
+                      mode={isMyPaper ? 'scrolling' : displayMode} currentPage={paneCurrentPage}
+                      onPageChange={onPanePageChange}
                       onPageCountChange={(count) => setPageCounts((current) => ({ ...current, [pane.sourceKey]: count }))}
                       thumbnailsOpen={showThumbnails}
-                      onThumbnailClick={(page) => { if (isMyPaper) { setMyPaperPage(page); } else if (isPpRelated) { setPpRelatedPage(page); } else { setSelectedPage(page); setDisplayMode('pagination'); } }}
-                      syncGroup={(isMyPaper || isPpRelated || pane.extraType || displayMode !== 'scrolling' || !maxPagesInGroup) ? '' : `${selectedChapter}-${selectedFile}-bilingual`}
+                      onThumbnailClick={(page) => { if (isMyPaper) { setMyPaperPage(page); } else if (isPpRelated) { setPpRelatedPage(page); } else { onPanePageChange(page); setDisplayMode('pagination'); } }}
+                      syncGroup={(isMyPaper || isPpRelated || isPpYearPane || pane.extraType || displayMode !== 'scrolling' || !maxPagesInGroup) ? '' : `${selectedChapter}-${selectedFile}-bilingual`}
                       syncId={pane.sourceKey} zoom={zoomSettings[paneZoomBucket(pane.viewId)].zoom} thumbCols={thumbCols}
                       fitMode={zoomSettings[paneZoomBucket(pane.viewId)].fitMode} fitRefreshToken={fitRefreshToken} forceRedrawToken={forceRedrawToken}
                       onRenderScaleChange={isMyPaper ? null : (scale) => { setRenderScaleByLanguage((current) => { if (current[pane.sourceKey] === scale) return current; return { ...current, [pane.sourceKey]: scale }; }); }}
                       onScrollCanvasesReady={() => setRedrawTick((t) => t + 1)}
                       language={selectedLanguage}
-                      maxPagesInGroup={(isMyPaper || isPpRelated || pane.extraType) ? 0 : maxPagesInGroup}
+                      maxPagesInGroup={(isMyPaper || isPpRelated || isPpYearPane || pane.extraType) ? 0 : maxPagesInGroup}
                       onScrollPastEnd={isMyPaper ? () => handleMyPaperAdd(3) : null}
                       onMyPaperViewportNeed={isMyPaper ? handleMyPaperViewportNeed : null}
                       onMyPaperDeletePage={isMyPaper ? handleMyPaperDeletePageAt : null}
@@ -11511,6 +11545,16 @@ function App() {
                   const language = pane.language;
                   const isMyPaper = pane.viewId === VIEW_MY_PAPER;
                   const isPpRelated = pane.viewId === VIEW_PP_RELATED;
+                  const isPpYearPane = materialMode === MATERIAL_PP_YEARS && pane.viewId === VIEW_PAST_PAPER;
+                  const isPpYearExtra = isPpYearPane && pane.extraType;
+                  const paneCurrentPage = isMyPaper ? myPaperPage : isPpRelated ? ppRelatedPage : isPpYearExtra ? (ppYearPanePages[pane.sourceKey] ?? selectedPage) : selectedPage;
+                  const onPanePageChange = isMyPaper
+                    ? setMyPaperPage
+                    : isPpRelated
+                      ? setPpRelatedPage
+                      : isPpYearExtra
+                        ? (page) => setPpYearPanePage(pane.sourceKey, page)
+                        : setSelectedPage;
                   const src = (isMyPaper || isPpRelated) ? null : effectivePageSources[pane.sourceKey];
                   const isImages = Array.isArray(src);
                   return (
@@ -11521,18 +11565,18 @@ function App() {
                       images={isMyPaper ? myPaperImages : isPpRelated ? ppRelatedImages : isImages ? src : null}
                       title={`${selectedChapter} · ${selectedFile} · ${selectedPage}`}
                       section={null} hideHeader={true}
-                      mode={isMyPaper ? 'scrolling' : displayMode} currentPage={isMyPaper ? myPaperPage : isPpRelated ? ppRelatedPage : selectedPage}
-                      onPageChange={isMyPaper ? setMyPaperPage : isPpRelated ? setPpRelatedPage : setSelectedPage}
+                      mode={isMyPaper ? 'scrolling' : displayMode} currentPage={paneCurrentPage}
+                      onPageChange={onPanePageChange}
                       onPageCountChange={(count) => setPageCounts((current) => ({ ...current, [pane.sourceKey]: count }))}
                       thumbnailsOpen={showThumbnails}
-                      onThumbnailClick={(page) => { if (isMyPaper) { setMyPaperPage(page); } else if (isPpRelated) { setPpRelatedPage(page); } else { setSelectedPage(page); setDisplayMode('pagination'); } }}
-                      syncGroup={(isMyPaper || isPpRelated || pane.extraType || displayMode !== 'scrolling' || !maxPagesInGroup) ? '' : `${selectedChapter}-${selectedFile}-bilingual`}
+                      onThumbnailClick={(page) => { if (isMyPaper) { setMyPaperPage(page); } else if (isPpRelated) { setPpRelatedPage(page); } else { onPanePageChange(page); setDisplayMode('pagination'); } }}
+                      syncGroup={(isMyPaper || isPpRelated || isPpYearPane || pane.extraType || displayMode !== 'scrolling' || !maxPagesInGroup) ? '' : `${selectedChapter}-${selectedFile}-bilingual`}
                       syncId={pane.sourceKey} zoom={zoomSettings[paneZoomBucket(pane.viewId)].zoom} thumbCols={thumbCols}
                       fitMode={zoomSettings[paneZoomBucket(pane.viewId)].fitMode} fitRefreshToken={fitRefreshToken} forceRedrawToken={forceRedrawToken}
                       onRenderScaleChange={isMyPaper ? null : (scale) => { setRenderScaleByLanguage((current) => { if (current[pane.sourceKey] === scale) return current; return { ...current, [pane.sourceKey]: scale }; }); }}
                       onScrollCanvasesReady={() => setRedrawTick((t) => t + 1)}
                       language={selectedLanguage}
-                      maxPagesInGroup={(isMyPaper || isPpRelated || pane.extraType) ? 0 : maxPagesInGroup}
+                      maxPagesInGroup={(isMyPaper || isPpRelated || isPpYearPane || pane.extraType) ? 0 : maxPagesInGroup}
                       onScrollPastEnd={isMyPaper ? () => handleMyPaperAdd(3) : null}
                       onMyPaperViewportNeed={isMyPaper ? handleMyPaperViewportNeed : null}
                       onMyPaperDeletePage={isMyPaper ? handleMyPaperDeletePageAt : null}
@@ -11585,6 +11629,16 @@ function App() {
             const language = pane.language;
             const isMyPaper = pane.viewId === VIEW_MY_PAPER;
             const isPpRelated = pane.viewId === VIEW_PP_RELATED;
+            const isPpYearPane = materialMode === MATERIAL_PP_YEARS && pane.viewId === VIEW_PAST_PAPER;
+            const isPpYearExtra = isPpYearPane && pane.extraType;
+            const paneCurrentPage = isMyPaper ? myPaperPage : isPpRelated ? ppRelatedPage : isPpYearExtra ? (ppYearPanePages[pane.sourceKey] ?? selectedPage) : selectedPage;
+            const onPanePageChange = isMyPaper
+              ? setMyPaperPage
+              : isPpRelated
+                ? setPpRelatedPage
+                : isPpYearExtra
+                  ? (page) => setPpYearPanePage(pane.sourceKey, page)
+                  : setSelectedPage;
             const src = (isMyPaper || isPpRelated) ? null : effectivePageSources[pane.sourceKey];
             const isImages = Array.isArray(src);
             return (
@@ -11600,16 +11654,16 @@ function App() {
                 section={null}
                 hideHeader={isBilingualView}
                 mode={isMyPaper ? 'scrolling' : displayMode}
-                currentPage={isMyPaper ? myPaperPage : isPpRelated ? ppRelatedPage : selectedPage}
-                onPageChange={isMyPaper ? setMyPaperPage : isPpRelated ? setPpRelatedPage : setSelectedPage}
+                currentPage={paneCurrentPage}
+                onPageChange={onPanePageChange}
                 onPageCountChange={(count) => setPageCounts((current) => ({ ...current, [pane.sourceKey]: count }))}
                 thumbnailsOpen={showThumbnails}
                 onThumbnailClick={(page) => {
                   if (isMyPaper) { setMyPaperPage(page); }
                   else if (isPpRelated) { setPpRelatedPage(page); }
-                  else { setSelectedPage(page); setDisplayMode('pagination'); }
+                  else { onPanePageChange(page); setDisplayMode('pagination'); }
                 }}
-                syncGroup={(isMyPaper || isPpRelated || pane.extraType || !isBilingualView || displayMode !== 'scrolling' || !maxPagesInGroup) ? '' : `${selectedChapter}-${selectedFile}-bilingual`}
+                syncGroup={(isMyPaper || isPpRelated || isPpYearPane || pane.extraType || !isBilingualView || displayMode !== 'scrolling' || !maxPagesInGroup) ? '' : `${selectedChapter}-${selectedFile}-bilingual`}
                 syncId={pane.sourceKey}
                 zoom={zoomSettings[paneZoomBucket(pane.viewId)].zoom}
                 thumbCols={thumbCols}
@@ -11626,7 +11680,7 @@ function App() {
                 }}
                 onScrollCanvasesReady={() => setRedrawTick((t) => t + 1)}
                 language={selectedLanguage}
-                maxPagesInGroup={(isMyPaper || isPpRelated || pane.extraType) ? 0 : isBilingualView ? maxPagesInGroup : 0}
+                maxPagesInGroup={(isMyPaper || isPpRelated || isPpYearPane || pane.extraType) ? 0 : isBilingualView ? maxPagesInGroup : 0}
                 onScrollPastEnd={isMyPaper ? () => handleMyPaperAdd(3) : null}
                 onMyPaperViewportNeed={isMyPaper ? handleMyPaperViewportNeed : null}
                 onMyPaperDeletePage={isMyPaper ? handleMyPaperDeletePageAt : null}
