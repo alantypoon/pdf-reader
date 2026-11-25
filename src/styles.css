@@ -420,7 +420,7 @@ button, input, select {
 
 .app-shell {
   display: grid;
-  grid-template-columns: 360px 1fr;
+  grid-template-columns: minmax(0, min(var(--sidebar-width, 360px), 75vw)) 1fr;
   min-height: 100dvh;
   height: 100dvh;
   align-items: start;
@@ -486,7 +486,7 @@ button, input, select {
 
 .sidebar {
   position: relative;
-  width: 360px;
+  width: 100%;
   height: calc(100dvh - var(--bottom-toolbar-offset, 0px));
   padding: 24px 24px calc(-48px + var(--bottom-toolbar-offset, 0px));
   background: rgba(255, 255, 255, 0.9);
@@ -496,6 +496,47 @@ button, input, select {
   overflow-x: hidden;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior-y: contain;
+}
+
+.sidebar-resize-handle {
+  position: absolute;
+  z-index: 20;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 16px;
+  cursor: col-resize;
+  touch-action: none;
+  outline: none;
+}
+
+.sidebar-resize-handle::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  right: 5px;
+  width: 6px;
+  height: 44px;
+  transform: translateY(-50%);
+  border-radius: 4px;
+  background: radial-gradient(circle, #64748b 1.2px, transparent 1.6px) center / 4px 8px repeat-y;
+  opacity: 0.45;
+  transition: opacity 120ms ease, background-color 120ms ease;
+}
+
+.sidebar-resize-handle:hover::after,
+.sidebar-resize-handle:focus-visible::after {
+  background-color: #e2e8f0;
+  opacity: 1;
+}
+
+:root.dark .sidebar-resize-handle::after {
+  background-image: radial-gradient(circle, #cdd6f4 1.2px, transparent 1.6px);
+}
+
+:root.dark .sidebar-resize-handle:hover::after,
+:root.dark .sidebar-resize-handle:focus-visible::after {
+  background-color: #313244;
 }
 
 .sidebar.scroll-locked {
@@ -1955,7 +1996,7 @@ button, input, select {
 
 @media (min-width: 961px) {
   .reader.reader-with-right-drawer {
-    padding-right: min(500px, 96vw);
+    padding-right: min(var(--right-drawer-width, 500px), 96vw);
   }
 }
 
@@ -5204,7 +5245,8 @@ button, input, select {
 }
 
 .ai-drawer {
-  width: min(500px, 96vw);
+  position: relative;
+  width: min(var(--ai-drawer-width, 500px), 96vw);
   max-width: 96vw;
   height: 100%;
   overflow-y: auto;
@@ -5214,6 +5256,38 @@ button, input, select {
   animation: slideInRight 220ms ease;
   display: flex;
   flex-direction: column;
+}
+
+.ai-drawer-resize-handle {
+  position: absolute;
+  z-index: 20;
+  top: 0;
+  bottom: 0;
+  left: -8px;
+  width: 16px;
+  cursor: col-resize;
+  touch-action: none;
+  outline: none;
+}
+
+.ai-drawer-resize-handle::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 5px;
+  width: 6px;
+  height: 44px;
+  transform: translateY(-50%);
+  border-radius: 4px;
+  background: radial-gradient(circle, #64748b 1.2px, transparent 1.6px) center / 4px 8px repeat-y;
+  opacity: 0.45;
+  transition: opacity 120ms ease, background-color 120ms ease;
+}
+
+.ai-drawer-resize-handle:hover::after,
+.ai-drawer-resize-handle:focus-visible::after {
+  background-color: #e2e8f0;
+  opacity: 1;
 }
 
 .ai-drawer-header {
@@ -5989,6 +6063,15 @@ button, input, select {
   background: #1e1e2e;
   border-left-color: #313244;
   box-shadow: -8px 0 32px rgba(0, 0, 0, 0.4);
+}
+
+.ai-dark .ai-drawer-resize-handle::after {
+  background-image: radial-gradient(circle, #cdd6f4 1.2px, transparent 1.6px);
+}
+
+.ai-dark .ai-drawer-resize-handle:hover::after,
+.ai-dark .ai-drawer-resize-handle:focus-visible::after {
+  background-color: #313244;
 }
 
 .ai-dark .ai-drawer-header {

@@ -23,6 +23,8 @@ import { cacheUrls as cacheUrlsToDb, cacheAllKeys, cacheDeleteKeys, cacheGetAllE
 const PREFERENCES_KEY = 'pdfReaderPreferences';
 const COPY_DIALOG_DEFAULTS_KEY = 'pdfReaderCopyDialogDefaults';
 const DRAWER_FONT_SIZE_KEY = 'pdfReaderDrawerFontSize';
+const SIDEBAR_WIDTH_KEY = 'pdfReaderSidebarWidth';
+const AI_DRAWER_WIDTH_KEY = 'pdfReaderAiDrawerWidth';
 const AI_THEME_KEY = 'pdfReaderAiTheme';
 const DEFAULT_ANNOTATION_COLOR = '#9acd32';
 const ANNOTATION_TOOLS = new Set(['pen', 'highlight', 'text', 'eraser', 'move', 'hand']);
@@ -1688,6 +1690,51 @@ function App() {
   }, [materialMode, audiencesReady, isTextViewAvailable]);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(Boolean(savedPrefs.sidebarCollapsed));
   const [sidebarHidden, setSidebarHidden] = useState(Boolean(savedPrefs.sidebarHidden));
+  const [sidebarWidth, setSidebarWidth] = useState(() => {
+    if (typeof window === 'undefined') return 360;
+    try {
+      const width = Number.parseInt(window.localStorage.getItem(SIDEBAR_WIDTH_KEY), 10);
+      if (Number.isFinite(width) && width > 0) return width;
+    } catch { /* ignore */ }
+    return 360;
+  });
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(SIDEBAR_WIDTH_KEY, String(sidebarWidth));
+    } catch { /* ignore */ }
+  }, [sidebarWidth]);
+  const setSidebarWidthWithinBounds = (width) => {
+    const maxWidth = Math.max(1, Math.floor(window.innerWidth * 0.75));
+    const minWidth = Math.min(240, maxWidth);
+    setSidebarWidth(Math.max(minWidth, Math.min(maxWidth, width)));
+  };
+  const handleSidebarResizeStart = (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const pointerId = event.pointerId;
+    const onPointerMove = (moveEvent) => {
+      if (moveEvent.pointerId === pointerId) setSidebarWidthWithinBounds(moveEvent.clientX);
+    };
+    const endResize = (endEvent) => {
+      if (endEvent.pointerId !== pointerId) return;
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', endResize);
+      window.removeEventListener('pointercancel', endResize);
+    };
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', endResize);
+    window.addEventListener('pointercancel', endResize);
+  };
+  const handleSidebarResizeKeyDown = (event) => {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const maxWidth = Math.max(1, Math.floor(window.innerWidth * 0.75));
+    const minWidth = Math.min(240, maxWidth);
+    if (event.key === 'Home') setSidebarWidth(minWidth);
+    else if (event.key === 'End') setSidebarWidth(maxWidth);
+    else setSidebarWidthWithinBounds(sidebarWidth + (event.key === 'ArrowRight' ? 24 : -24));
+  };
   const [pageSources, setPageSources] = useState({});
   const pageSourcesRef = useRef({});
   const [pageLoading, setPageLoading] = useState(false);
@@ -1837,6 +1884,51 @@ function App() {
   const [bookmarksRefreshToken, setBookmarksRefreshToken] = useState(0);
   const pendingSectionPageResetRef = useRef(false);
   const [aiDrawerLanguage, setAiDrawerLanguage] = useState('en');
+  const [aiDrawerWidth, setAiDrawerWidth] = useState(() => {
+    if (typeof window === 'undefined') return 500;
+    try {
+      const width = Number.parseInt(window.localStorage.getItem(AI_DRAWER_WIDTH_KEY), 10);
+      if (Number.isFinite(width) && width > 0) return width;
+    } catch { /* ignore */ }
+    return 500;
+  });
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(AI_DRAWER_WIDTH_KEY, String(aiDrawerWidth));
+    } catch { /* ignore */ }
+  }, [aiDrawerWidth]);
+  const resizeAiDrawerTo = (clientX) => {
+    const maxWidth = Math.max(1, Math.floor(window.innerWidth * 0.96));
+    const minWidth = Math.min(320, maxWidth);
+    setAiDrawerWidth(Math.max(minWidth, Math.min(maxWidth, window.innerWidth - clientX)));
+  };
+  const handleAiDrawerResizeStart = (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const pointerId = event.pointerId;
+    const onPointerMove = (moveEvent) => {
+      if (moveEvent.pointerId === pointerId) resizeAiDrawerTo(moveEvent.clientX);
+    };
+    const endResize = (endEvent) => {
+      if (endEvent.pointerId !== pointerId) return;
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', endResize);
+      window.removeEventListener('pointercancel', endResize);
+    };
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', endResize);
+    window.addEventListener('pointercancel', endResize);
+  };
+  const handleAiDrawerResizeKeyDown = (event) => {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const maxWidth = Math.max(1, Math.floor(window.innerWidth * 0.96));
+    const minWidth = Math.min(320, maxWidth);
+    if (event.key === 'Home') setAiDrawerWidth(minWidth);
+    else if (event.key === 'End') setAiDrawerWidth(maxWidth);
+    else resizeAiDrawerTo(window.innerWidth - aiDrawerWidth + (event.key === 'ArrowLeft' ? -24 : 24));
+  };
   const [drawerFontSize, setDrawerFontSize] = useState(() => {
     if (typeof window === 'undefined') return 16;
     try {
@@ -2118,7 +2210,7 @@ function App() {
   }, [pageLoading]);
 
   const preferredAiDrawerLanguage = useMemo(() => {
-    return selectedLanguage === 'en' ? 'en' : 'zh';
+    return selectedLanguage === 'tc' ? 'zh' : 'en';
   }, [selectedLanguage]);
 
   const normalizeAiContent = useCallback((content) => {
@@ -10498,7 +10590,7 @@ function App() {
   return (
     <div
       className={`app-shell ${displayMode === 'scrolling' ? 'scrolling-mode' : ''} ${sidebarHidden ? 'sidebar-hidden' : ''} ${sidebarCollapsed && !sidebarHidden ? 'sidebar-collapsed' : ''} ${isFullscreen ? 'fullscreen-active' : ''}`}
-      style={{ '--bottom-toolbar-offset': `${panelReservedHeight}px` }}
+      style={{ '--bottom-toolbar-offset': `${panelReservedHeight}px`, '--sidebar-width': `${sidebarWidth}px` }}
       data-fit-mode={fitMode}
       onDoubleClick={() => {
         if (canRestoreHiddenSidebar) {
@@ -10559,6 +10651,20 @@ function App() {
       )}
       {!sidebarHidden && (
       <aside className={`sidebar ${sidebarCollapsed ? 'collapsed' : ''}`}>
+        {!sidebarCollapsed && (
+          <div
+            className="sidebar-resize-handle"
+            role="separator"
+            aria-orientation="vertical"
+            aria-label={_('resizeSidebar')}
+            aria-valuenow={Math.min(sidebarWidth, Math.floor(window.innerWidth * 0.75))}
+            aria-valuemin={Math.min(240, Math.floor(window.innerWidth * 0.75))}
+            aria-valuemax={Math.floor(window.innerWidth * 0.75)}
+            tabIndex={0}
+            onPointerDown={handleSidebarResizeStart}
+            onKeyDown={handleSidebarResizeKeyDown}
+          />
+        )}
         <div className="sidebar-title-row">
           <h1>
             <svg className="sidebar-logo" viewBox="0 0 24 24" role="presentation" focusable="false">
@@ -11388,7 +11494,10 @@ function App() {
       </aside>
   )}
 
-      <main className={`reader ${isRightDrawerOpen ? 'reader-with-right-drawer' : ''}`}>
+      <main
+        className={`reader ${isRightDrawerOpen ? 'reader-with-right-drawer' : ''}`}
+        style={aiDrawerOpen ? { '--right-drawer-width': `${aiDrawerWidth}px` } : undefined}
+      >
         <div
           className={`book-stage ${displayMode} ${isBilingualView ? 'bilingual-layout' : ''} ${isBilingualView ? `pane-count-${visiblePanes.length}` : ''} ${useBilingualMidHeaderLayout ? 'bilingual-stacked' : ''} ${hasSpecialPane ? 'has-special-pane' : ''} ${visiblePanes.some((pane) => RESOURCE_VIEW_IDS.includes(pane.viewId)) ? 'has-resource-columns' : ''} ${isSingleLanguageSinglePane && isRightDrawerOpen ? 'single-pane-with-right-drawer' : ''} tool-${tool}`}
           ref={stageRef}
@@ -12179,7 +12288,23 @@ function App() {
       {/* ── AI Generation Drawer ─────────────────────────── */}
       {aiDrawerOpen && (
         <div className="resources-drawer-overlay" onClick={() => setAiDrawerOpen(false)}>
-          <section className={`ai-drawer ${globalTheme === 'dark' ? 'ai-dark' : ''}`} onClick={(e) => e.stopPropagation()}>
+          <section
+            className={`ai-drawer ${globalTheme === 'dark' ? 'ai-dark' : ''}`}
+            style={{ '--ai-drawer-width': `${aiDrawerWidth}px` }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div
+              className="ai-drawer-resize-handle"
+              role="separator"
+              aria-orientation="vertical"
+              aria-label={_('resizeSidebar')}
+              aria-valuenow={Math.min(aiDrawerWidth, Math.floor(window.innerWidth * 0.96))}
+              aria-valuemin={Math.min(320, Math.floor(window.innerWidth * 0.96))}
+              aria-valuemax={Math.floor(window.innerWidth * 0.96)}
+              tabIndex={0}
+              onPointerDown={handleAiDrawerResizeStart}
+              onKeyDown={handleAiDrawerResizeKeyDown}
+            />
             <div className="ai-drawer-header">
               <h2>
                 <svg viewBox="0 0 24 24" role="presentation" focusable="false" className="ai-header-icon">
