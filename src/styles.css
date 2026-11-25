@@ -513,7 +513,7 @@ button, input, select {
 .sidebar-resize-handle::after {
   content: '';
   position: absolute;
-  top: 50%;
+  top: 50dvh;
   right: 5px;
   width: 6px;
   height: 44px;
@@ -5273,7 +5273,7 @@ button, input, select {
 .ai-drawer-resize-handle::after {
   content: '';
   position: absolute;
-  top: 50%;
+  top: 50dvh;
   left: 5px;
   width: 6px;
   height: 44px;
