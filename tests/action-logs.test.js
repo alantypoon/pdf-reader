@@ -35,7 +35,7 @@ test('GET logs requires authenticated identity and never enables userId fallback
   let handler;
   let fallback;
   vm.runInNewContext(source.slice(
-    source.indexOf("app.get(['/api/user-actions'"),
+    source.indexOf('const ACTION_LOG_ADMINS'),
     source.indexOf("app.post('/api/user-actions'"),
   ), {
     app: { get: (route, middleware, callback) => { handler = callback; } },
@@ -44,10 +44,11 @@ test('GET logs requires authenticated identity and never enables userId fallback
     parseActionLogQuery,
     readActionLogPage: async (collection, userId) => ({ userId, items: [], nextCursor: null }),
     userActions: {},
-    isValidUserId: (userId) => ['signed-in', 'alan', 'raymond'].includes(userId),
+    isValidUserId: (userId) => ['signed-in', 'alan', 'super', 'raymond'].includes(userId),
     console: { warn() {} },
     PATH_TEXTBOOKS: '/unused',
     RangeError,
+    Set,
   });
   assert.deepEqual(fallback, []);
   const response = {
@@ -60,6 +61,8 @@ test('GET logs requires authenticated identity and never enables userId fallback
   await handler({ validatedUserId: 'signed-in', params: {}, query: { sort: 'invalid' } }, response);
   assert.equal(response.statusCode, 400);
   await handler({ validatedUserId: 'alan', params: { userId: 'raymond' }, query: {} }, response);
+  assert.equal(response.data.userId, 'raymond');
+  await handler({ validatedUserId: 'super', params: { userId: 'raymond' }, query: {} }, response);
   assert.equal(response.data.userId, 'raymond');
   await handler({ validatedUserId: 'signed-in', params: { userId: 'raymond' }, query: {} }, response);
   assert.equal(response.statusCode, 403);

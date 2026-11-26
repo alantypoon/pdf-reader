@@ -666,10 +666,12 @@ app.post('/api/user-selects', requireValidUserId(true), asyncRoute(async (reques
   response.json({ ok: true });
 }));
 
+const ACTION_LOG_ADMINS = new Set(['alan', 'super']);
+
 app.get(['/api/user-actions', '/api/user-actions/:userId'], requireValidUserId(), asyncRoute(async (request, response) => {
   response.setHeader('Cache-Control', 'no-store');
   const userId = request.params.userId ?? request.validatedUserId;
-  if (userId !== request.validatedUserId && request.validatedUserId !== 'alan') {
+  if (userId !== request.validatedUserId && !ACTION_LOG_ADMINS.has(request.validatedUserId)) {
     console.warn('[action-logs] cross-user access denied for', request.validatedUserId);
     response.status(403).json({ error: "Only administrators can view another user's action logs." });
     return;
