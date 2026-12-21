@@ -435,6 +435,12 @@ function hasRenderableSource(source) {
   return typeof source === 'string' && source.trim().length > 0;
 }
 
+function togglePpYearType(types, type) {
+  return types.includes(type)
+    ? types.filter((visibleType) => visibleType !== type)
+    : [...types, type];
+}
+
 function getPageSourceKey(language, role = 'student') {
   return `${language}:${role}`;
 }
@@ -1306,8 +1312,11 @@ function App() {
   const [pastPaperLanguage, setPastPaperLanguage] = useState(savedPrefs.pastPaperLanguage || 'en');
   const [pastPaperImages, setPastPaperImages] = useState([]);
   const [pastPaperLoaded, setPastPaperLoaded] = useState(false);
-  // Extra paper-type columns shown alongside the primary type
-  const [ppYearExtraTypes, setPpYearExtraTypes] = useState([]);
+  const [ppYearVisibleTypes, setPpYearVisibleTypes] = useState(() => (
+    Array.isArray(savedPrefs.ppYearVisibleTypes)
+      ? savedPrefs.ppYearVisibleTypes.filter((type) => typeof type === 'string')
+      : [savedPrefs.pastPaperYearType || 'p1']
+  ));
   const [ppYearExtraImages, setPpYearExtraImages] = useState({});
   const [ppYearPanePages, setPpYearPanePages] = useState({});
   // PP-video data for by-years video toggle
@@ -2491,16 +2500,18 @@ function App() {
   }, [userId, selectedBook, selectedChapter, selectedFile, sessionUserResolved]);
 
   const effectivePageSources = useMemo(() => {
-    if ((materialMode === MATERIAL_PP_TOPICS || materialMode === MATERIAL_PP_YEARS) && pastPaperLoaded) {
+    if (materialMode === MATERIAL_PP_YEARS) {
+      return Object.fromEntries(ppYearVisibleTypes.map((type) => [
+        `past-paper:${type}`,
+        ppYearExtraImages[type] || [],
+      ]));
+    }
+    if (materialMode === MATERIAL_PP_TOPICS && pastPaperLoaded) {
       const sources = pastPaperImages.length > 0 ? { 'past-paper:student': pastPaperImages } : {};
-      for (const type of ppYearExtraTypes) {
-        const imgs = ppYearExtraImages[type];
-        if (imgs && imgs.length > 0) sources[`past-paper:${type}`] = imgs;
-      }
       return Object.keys(sources).length > 0 ? sources : {};
     }
     return { ...pageSources, ...Object.fromEntries(otherResourcePanes.map((pane) => [pane.sourceKey, pane.source])) };
-  }, [materialMode, pastPaperLoaded, pastPaperImages, pageSources, ppYearExtraTypes, ppYearExtraImages, otherResourcePanes]);
+  }, [materialMode, pastPaperLoaded, pastPaperImages, pageSources, ppYearVisibleTypes, ppYearExtraImages, otherResourcePanes]);
 
   const activePpVideo = useMemo(() => {
     const sec = ppVideoSections.find((s) => s.section === ppVideoSection);
@@ -2513,15 +2524,21 @@ function App() {
   const visiblePanes = useMemo(() => {
     if (materialMode === MATERIAL_PP_TOPICS || materialMode === MATERIAL_PP_YEARS) {
       const panes = [];
-      if (selectedViews.includes(VIEW_PAST_PAPER) && hasRenderableSource(effectivePageSources['past-paper:student'])) {
+      if (materialMode === MATERIAL_PP_TOPICS && selectedViews.includes(VIEW_PAST_PAPER) && hasRenderableSource(effectivePageSources['past-paper:student'])) {
         panes.push({ language: 'past-paper', role: 'student', sourceKey: 'past-paper:student', viewId: VIEW_PAST_PAPER });
       }
-      const extraOrder = ['ans', 'per'];
-      const sortedExtras = [...ppYearExtraTypes].sort((a, b) => (extraOrder.indexOf(a) === -1 ? 99 : extraOrder.indexOf(a)) - (extraOrder.indexOf(b) === -1 ? 99 : extraOrder.indexOf(b)));
-      for (const type of sortedExtras) {
-        const key = `past-paper:${type}`;
-        if (hasRenderableSource(effectivePageSources[key])) {
-          panes.push({ language: 'past-paper', role: 'student', sourceKey: key, viewId: VIEW_PAST_PAPER, extraType: type });
+      if (materialMode === MATERIAL_PP_YEARS && selectedViews.includes(VIEW_PAST_PAPER)) {
+        const typeOrder = ['p1', 'p1a', 'p1b', 'p2', 'ans', 'per'];
+        const sortedTypes = [...ppYearVisibleTypes].sort((a, b) => {
+          const indexA = typeOrder.indexOf(a);
+          const indexB = typeOrder.indexOf(b);
+          return (indexA < 0 ? 99 : indexA) - (indexB < 0 ? 99 : indexB);
+        });
+        for (const type of sortedTypes) {
+          const key = `past-paper:${type}`;
+          if (hasRenderableSource(effectivePageSources[key])) {
+            panes.push({ language: 'past-paper', role: 'student', sourceKey: key, viewId: VIEW_PAST_PAPER, extraType: type });
+          }
         }
       }
       if (selectedViews.includes(VIEW_EN_STUDENT) && hasRenderableSource(effectivePageSources[getPageSourceKey('en', 'student')])) {
@@ -2554,7 +2571,7 @@ function App() {
         if (pane.viewId === VIEW_PP_RELATED) return ppRelatedImages.length > 0;
         return hasRenderableSource(effectivePageSources[pane.sourceKey]);
       });
-  }, [materialMode, selectedRoleMode, selectedLanguage, effectivePageSources, selectedViews, ppRelatedImages, ppRelatedLanguage, ppVideoOpen, activePpVideoUrl, ppYearExtraTypes, otherResourcePanes]);
+  }, [materialMode, selectedRoleMode, selectedLanguage, effectivePageSources, selectedViews, ppRelatedImages, ppRelatedLanguage, ppVideoOpen, activePpVideoUrl, ppYearVisibleTypes, otherResourcePanes]);
 
   const setPpYearPanePage = useCallback((sourceKey, page) => {
     setPpYearPanePages((current) => current[sourceKey] === page
@@ -2662,9 +2679,15 @@ function App() {
     // Past-paper view (PP modes): cache its page images and zip its PDF.
     if ((materialMode === MATERIAL_PP_TOPICS || materialMode === MATERIAL_PP_YEARS)
       && views.includes(VIEW_PAST_PAPER)) {
-      if (Array.isArray(pastPaperImages)) {
+      if (materialMode === MATERIAL_PP_TOPICS && Array.isArray(pastPaperImages)) {
         pastPaperImages.forEach((url) => {
           if (typeof url === 'string' && url) cacheUrls.push(url);
+        });
+      } else if (materialMode === MATERIAL_PP_YEARS) {
+        ppYearVisibleTypes.forEach((type) => {
+          (ppYearExtraImages[type] || []).forEach((url) => {
+            if (typeof url === 'string' && url) cacheUrls.push(url);
+          });
         });
       }
       // Build the download descriptor whenever the view is selected — even if
@@ -2679,13 +2702,16 @@ function App() {
           topic: pastPaperTopic,
         };
       } else {
-        pastPaperDownload = {
-          mode: 'by-years',
-          subject: selectedBook,
-          lang: pastPaperLanguage,
-          year: pastPaperYear,
-          type: pastPaperYearType,
-        };
+        const downloadType = ppYearVisibleTypes[0];
+        if (downloadType) {
+          pastPaperDownload = {
+            mode: 'by-years',
+            subject: selectedBook,
+            lang: pastPaperLanguage,
+            year: pastPaperYear,
+            type: downloadType,
+          };
+        }
       }
     }
     return { downloadViews, cacheUrls, pastPaperDownload, resourceIds };
@@ -2694,6 +2720,8 @@ function App() {
     materialMode,
     effectivePageSources,
     ppRelatedImages,
+    ppYearVisibleTypes,
+    ppYearExtraImages,
     pastPaperImages,
     pastPaperLanguage,
     pastPaperPaperType,
@@ -3441,20 +3469,19 @@ function App() {
     return Array.isArray(types) ? types : [];
   }, [materialMode, pastPaperCatalog, pastPaperYear]);
 
-  // Keep the selected paper type valid for the current year.  Physics years
-  // before 2025 use p1a/p1b instead of p1 — if the type stayed at the "p1"
-  // default, the pages request would match nothing and the reader would show
-  // "Loading page…" forever after selecting a year.
+  // Keep enabled paper types valid for the current year. Physics years before
+  // 2025 use p1a/p1b instead of p1.
   useEffect(() => {
     if (materialMode !== MATERIAL_PP_YEARS) return;
     if (!pastPaperYearAvailableTypes.length) return;
-    const paperTypes = new Set(['p1', 'p2', 'p1a', 'p1b']);
     if (!pastPaperYearAvailableTypes.includes(pastPaperYearType)) {
       setPastPaperYearType(pastPaperYearAvailableTypes[0]);
-      setPpYearExtraTypes([]);
-    } else {
-      setPpYearExtraTypes((prev) => prev.filter((t) => pastPaperYearAvailableTypes.includes(t) && !paperTypes.has(t)));
     }
+    setPpYearVisibleTypes((current) => {
+      const available = [...new Set(current.filter((type) => pastPaperYearAvailableTypes.includes(type)))];
+      if (available.length > 0 || current.length === 0) return available;
+      return [pastPaperYearAvailableTypes.includes(pastPaperYearType) ? pastPaperYearType : pastPaperYearAvailableTypes[0]];
+    });
   }, [materialMode, pastPaperYearAvailableTypes, pastPaperYearType]);
 
   // Reset before paint so the previous year's video cannot remain visible while the new list loads.
@@ -3507,7 +3534,7 @@ function App() {
     setPastPaperCatalog(null);
     setPastPaperImages([]);
     setPastPaperLoaded(false);
-    setPpYearExtraTypes([]);
+    setPpYearVisibleTypes([]);
     setPpYearExtraImages({});
     setPastPaperTopic('');
     setPastPaperPaperType('');
@@ -3520,7 +3547,12 @@ function App() {
           const savedSelection = subjectSelectionsRef.current[selectedBook] || {};
           setPastPaperCatalog({ ...data, subjectId: selectedBook });
           setPastPaperYear(savedSelection.pastPaperYear || (savedPrefs.selectedBook === selectedBook ? savedPrefs.pastPaperYear : '') || '');
-          setPastPaperYearType(savedSelection.pastPaperYearType || (savedPrefs.selectedBook === selectedBook ? savedPrefs.pastPaperYearType : '') || 'p1');
+          const savedYearType = savedSelection.pastPaperYearType || (savedPrefs.selectedBook === selectedBook ? savedPrefs.pastPaperYearType : '') || 'p1';
+          setPastPaperYearType(savedYearType);
+          const savedVisibleTypes = savedPrefs.selectedBook === selectedBook ? savedPrefs.ppYearVisibleTypes : null;
+          setPpYearVisibleTypes(Array.isArray(savedVisibleTypes)
+            ? savedVisibleTypes.filter((type) => typeof type === 'string')
+            : [savedYearType]);
           const availableLanguages = ['en', 'tc'].filter((lang) => {
             const topicMatch = Array.isArray(data.byTopics?.contents) && data.byTopics.contents.some((entry) => String(entry?.lang || '').trim().toLowerCase() === lang);
             const yearMatch = Array.isArray(data.byYears?.contents) && data.byYears.contents.some((entry) => String(entry?.lang || '').trim().toLowerCase() === lang);
@@ -3599,10 +3631,8 @@ function App() {
     return () => { cancelled = true; };
   }, [selectedViews, materialMode, selectedBook, ppRelatedTopics, ppRelatedLanguage]);
 
-  // Delete the Past Paper pane's saved scroll position.  Its cache key does
-  // not include the topic/year, so a stale saved page would otherwise be
-  // restored right after the page-1 reset and pull the reader back to the
-  // previous selection's page.
+  // Delete saved scroll positions for the past-paper panes because their keys
+  // do not include the topic/year selection.
   const clearPastPaperScrollPos = useCallback(() => {
     const book = selectedBookRef.current;
     const chapter = selectedChapterRef.current;
@@ -3610,9 +3640,12 @@ function App() {
     if (typeof window === 'undefined' || !book || !chapter || file == null || file === '') return;
     deleteScrollKeys([
       `img:${book}:${chapter}:${file}:past-paper:student`,
+      ...['student', 'p1', 'p1a', 'p1b', 'p2', 'ans', 'per', ...pastPaperYearAvailableTypes]
+        .map((type) => `scroll-${book}-${chapter}-${file}-past-paper-${type}`),
+      ...pastPaperYearAvailableTypes.map((type) => `img:${book}:${chapter}:${file}:past-paper:${type}`),
       `scroll-${book}-${chapter}-${file}`,
     ]);
-  }, []);
+  }, [pastPaperYearAvailableTypes]);
 
   // Reset to page 1 (and clear the pane's saved scroll position) whenever
   // the past-paper selection changes.  The first run after mount is skipped
@@ -3621,22 +3654,22 @@ function App() {
   const lastPastPaperSelectionRef = useRef('');
   useEffect(() => {
     if (materialMode !== MATERIAL_PP_TOPICS && materialMode !== MATERIAL_PP_YEARS) return;
-    const signature = `${materialMode}|${pastPaperTopic}|${pastPaperYear}|${pastPaperYearType}|${pastPaperPaperType}`;
+    const signature = `${materialMode}|${pastPaperTopic}|${pastPaperYear}|${pastPaperPaperType}`;
     const previous = lastPastPaperSelectionRef.current;
     lastPastPaperSelectionRef.current = signature;
     if (!previous || previous === signature) return;
     setSelectedPage(1);
     if (materialMode === MATERIAL_PP_YEARS) {
-      setPpYearPanePages(Object.fromEntries(ppYearExtraTypes.map((type) => [`past-paper:${type}`, 1])));
+      setPpYearPanePages(Object.fromEntries(ppYearVisibleTypes.map((type) => [`past-paper:${type}`, 1])));
     }
     clearPastPaperScrollPos();
-  }, [materialMode, pastPaperTopic, pastPaperYear, pastPaperYearType, pastPaperPaperType, ppYearExtraTypes, clearPastPaperScrollPos]);
+  }, [materialMode, pastPaperTopic, pastPaperYear, pastPaperPaperType, ppYearVisibleTypes, clearPastPaperScrollPos]);
 
   useEffect(() => {
     if (materialMode !== MATERIAL_PP_YEARS) return;
     setPpYearPanePages((current) => {
       let next = current;
-      for (const type of ppYearExtraTypes) {
+      for (const type of ppYearVisibleTypes) {
         const sourceKey = `past-paper:${type}`;
         if (Object.prototype.hasOwnProperty.call(next, sourceKey)) continue;
         if (next === current) next = { ...current };
@@ -3644,11 +3677,16 @@ function App() {
       }
       return next;
     });
-  }, [materialMode, ppYearExtraTypes, selectedPage]);
+  }, [materialMode, ppYearVisibleTypes, selectedPage]);
 
   // Load past-paper pages when selection changes
   useEffect(() => {
     if (materialMode === MATERIAL_TEXTBOOK) return;
+    if (materialMode === MATERIAL_PP_YEARS) {
+      setPastPaperImages([]);
+      setPastPaperLoaded(false);
+      return;
+    }
     // Auto-set paper type default when entering by-topics
     if (materialMode === MATERIAL_PP_TOPICS && pastPaperCatalog?.byTopics) {
       const entries = pastPaperCatalog.byTopics.contents || [];
@@ -3659,11 +3697,8 @@ function App() {
     }
     if (!selectedBook || !pastPaperCatalog) { setPastPaperImages([]); setPastPaperLoaded(false); return; }
 
-    // Discard in-flight results when the selection changes again before the
-    // fetch resolves — otherwise a stale response (e.g. the empty result for
-    // the default type "p1" while the type is being corrected to "p1a") can
-    // overwrite the newer, valid result and leave the reader stuck on
-    // "Loading page…".
+    // Discard in-flight topic results when the selection changes before the
+    // fetch resolves.
     let cancelled = false;
 
     if (materialMode === MATERIAL_PP_TOPICS) {
@@ -3684,43 +3719,22 @@ function App() {
         }
         if (!cancelled) setPastPaperLoaded(true);
       })();
-    } else if (materialMode === MATERIAL_PP_YEARS) {
-      if (!pastPaperYear || !pastPaperYearType) { setPastPaperImages([]); setPastPaperLoaded(false); return; }
-      const params = new URLSearchParams({
-        subject: selectedBook, mode: 'by-years', lang: pastPaperLanguage,
-        year: pastPaperYear, type: pastPaperYearType,
-      });
-      (async () => {
-        try {
-          const data = await fetchJson(`api/past-papers/pages?${params}`);
-          if (cancelled) return;
-          if (data.url) {
-            // by-years returns a single PDF URL
-            setPastPaperImages([data.url]);
-          } else {
-            setPastPaperImages(data.images || []);
-          }
-        } catch {
-          if (cancelled) return;
-          setPastPaperImages([]);
-        }
-        if (!cancelled) setPastPaperLoaded(true);
-      })();
     }
 
     return () => { cancelled = true; };
-  }, [materialMode, selectedBook, pastPaperCatalog, pastPaperPaperType, pastPaperTopic, pastPaperYear, pastPaperYearType, pastPaperLanguage]);
+  }, [materialMode, selectedBook, pastPaperCatalog, pastPaperPaperType, pastPaperTopic, pastPaperLanguage]);
 
-  // Load images for extra paper-type columns
+  // Load each enabled paper type independently so every pane has its own source and scroll state.
   useEffect(() => {
-    if (materialMode !== MATERIAL_PP_YEARS || !selectedBook || !pastPaperYear || ppYearExtraTypes.length === 0) {
+    if (materialMode !== MATERIAL_PP_YEARS || !selectedBook || !pastPaperYear || ppYearVisibleTypes.length === 0) {
       setPpYearExtraImages({});
       return;
     }
+    setPpYearExtraImages({});
     let cancelled = false;
     (async () => {
       const result = {};
-      await Promise.all(ppYearExtraTypes.map(async (type) => {
+      await Promise.all(ppYearVisibleTypes.map(async (type) => {
         try {
           const params = new URLSearchParams({
             subject: selectedBook, mode: 'by-years', lang: pastPaperLanguage,
@@ -3735,7 +3749,7 @@ function App() {
       if (!cancelled) setPpYearExtraImages(result);
     })();
     return () => { cancelled = true; };
-  }, [materialMode, selectedBook, pastPaperYear, pastPaperLanguage, ppYearExtraTypes]);
+  }, [materialMode, selectedBook, pastPaperYear, pastPaperLanguage, ppYearVisibleTypes]);
 
   useEffect(() => {
     if ((materialMode === MATERIAL_PP_TOPICS || materialMode === MATERIAL_PP_YEARS) && pastPaperLoaded) {
@@ -4350,6 +4364,7 @@ function App() {
         selectedRoleMode: selectedRoleModeRef.current,
         materialMode,
         selectedViews,
+        ppYearVisibleTypes,
         pastPaperPaperType,
         pastPaperTopic,
         pastPaperYear,
@@ -4405,6 +4420,7 @@ function App() {
     selectedRoleMode,
     materialMode,
     selectedViews,
+    ppYearVisibleTypes,
     pastPaperPaperType,
     pastPaperTopic,
     pastPaperYear,
@@ -10558,7 +10574,10 @@ function App() {
       // Resource selectors remain available even while their catalog is loading.
       const noSource = viewId === VIEW_MY_PAPER || RESOURCE_VIEW_IDS.includes(viewId) ? false
         : viewId === VIEW_PP_RELATED ? ppRelatedTopics.length === 0
-        : viewId === VIEW_PAST_PAPER ? !hasRenderableSource(effectivePageSources['past-paper:student'])
+        : viewId === VIEW_PAST_PAPER
+          ? materialMode === MATERIAL_PP_YEARS
+            ? ppYearVisibleTypes.length === 0
+            : !hasRenderableSource(effectivePageSources['past-paper:student'])
         : !isTextViewAvailable(viewId);
       // An already-active view can always be toggled off (even without a source);
       // only disable enabling a view that currently has no content.
@@ -11161,23 +11180,22 @@ function App() {
               </span>
               <div className="toggle-group">
                 {(pastPaperYearAvailableTypes.length ? pastPaperYearAvailableTypes : ['p1', 'p2', 'ans', 'per']).map((type) => {
-                  const isPaperType = type === 'p1' || type === 'p2' || type === 'p1a' || type === 'p1b';
-                  const isPrimary = pastPaperYearType === type;
-                  const isExtra = ppYearExtraTypes.includes(type);
+                  const isActive = ppYearVisibleTypes.includes(type);
                   return (
                   <button
                     key={type}
                     type="button"
-                    className={`toggle-btn ${isPrimary ? 'active' : isExtra ? 'active secondary' : ''}`}
+                    className={`toggle-btn ${isActive ? 'active' : ''}`}
                     onClick={() => {
-                      if (isPaperType) {
-                        if (!isPrimary) setPastPaperYearType(type);
-                      } else {
-                        if (isExtra) setPpYearExtraTypes((prev) => prev.filter((t) => t !== type));
-                        else setPpYearExtraTypes((prev) => [...prev, type]);
+                      if (!isActive) {
+                        setPastPaperYearType(type);
+                      } else if (pastPaperYearType === type) {
+                        const nextType = ppYearVisibleTypes.find((visibleType) => visibleType !== type);
+                        if (nextType) setPastPaperYearType(nextType);
                       }
+                      setPpYearVisibleTypes((current) => togglePpYearType(current, type));
                     }}
-                    aria-pressed={isPrimary || isExtra}
+                    aria-pressed={isActive}
                   >{_(type === 'p1' ? 'typeP1' : type === 'p2' ? 'typeP2' : type === 'ans' ? 'typeAns' : type === 'per' ? 'typePer' : type)}</button>
                   );
                 })}
@@ -11237,7 +11255,7 @@ function App() {
               </label>
             )}
             {/* Download / Cache for the selected past paper */}
-            {selectedViews.includes(VIEW_PAST_PAPER) && pastPaperImages.length > 0 && (
+            {selectedViews.includes(VIEW_PAST_PAPER) && ppYearVisibleTypes.some((type) => (ppYearExtraImages[type] || []).length > 0) && (
               <label>
                 <span className="sidebar-label-row">
                   <span className="sidebar-label-icon">
@@ -11531,7 +11549,7 @@ function App() {
             />,
             document.body
           )}
-          {(pageLoading || (visiblePanes.length === 0 && selectedChapter)) ? (
+          {(pageLoading || (visiblePanes.length === 0 && selectedChapter && !(materialMode === MATERIAL_PP_YEARS && pastPaperCatalog && ppYearVisibleTypes.length === 0))) ? (
             <div className="page-loading">
               <div className="page-loading-spinner" />
               <p>{_('loadingPage') || 'Loading page…'}</p>
@@ -11592,7 +11610,7 @@ function App() {
                   const src = (isMyPaper || isPpRelated) ? null : effectivePageSources[pane.sourceKey];
                   const isImages = Array.isArray(src);
                   return (
-                    <div key={pane.sourceKey} style={{ display: 'flex', flexDirection: 'column', minHeight: 0, minWidth: 0 }}>
+                    <div key={pane.sourceKey} className={isPpYearPane ? 'pp-year-pane' : undefined} style={{ display: 'flex', flexDirection: 'column', minHeight: 0, minWidth: 0 }}>
                     <PdfPane key={pane.sourceKey} paneLanguage={pane.language} paneRole={pane.role}
                       contentType={paneZoomBucket(pane.viewId)}
                       source={isMyPaper ? '' : isPpRelated ? `img:${selectedBook}:${selectedChapter}:${selectedFile}:pp-related` : isImages ? `img:${selectedBook}:${selectedChapter}:${selectedFile}:${pane.sourceKey}` : (src || '')}
@@ -11667,7 +11685,7 @@ function App() {
                   const src = (isMyPaper || isPpRelated) ? null : effectivePageSources[pane.sourceKey];
                   const isImages = Array.isArray(src);
                   return (
-                    <div key={pane.sourceKey} style={{ display: 'flex', flexDirection: 'column', minHeight: 0, minWidth: 0 }}>
+                    <div key={pane.sourceKey} className={isPpYearPane ? 'pp-year-pane' : undefined} style={{ display: 'flex', flexDirection: 'column', minHeight: 0, minWidth: 0 }}>
                     <PdfPane key={pane.sourceKey} paneLanguage={pane.language} paneRole={pane.role}
                       contentType={paneZoomBucket(pane.viewId)}
                       source={isMyPaper ? '' : isPpRelated ? `img:${selectedBook}:${selectedChapter}:${selectedFile}:pp-related` : isImages ? `img:${selectedBook}:${selectedChapter}:${selectedFile}:${pane.sourceKey}` : (src || '')}
@@ -11751,7 +11769,7 @@ function App() {
             const src = (isMyPaper || isPpRelated) ? null : effectivePageSources[pane.sourceKey];
             const isImages = Array.isArray(src);
             return (
-              <div key={pane.sourceKey} style={{ display: 'flex', flexDirection: 'column', minHeight: 0, minWidth: 0 }}>
+              <div key={pane.sourceKey} className={isPpYearPane ? 'pp-year-pane' : undefined} style={{ display: 'flex', flexDirection: 'column', minHeight: 0, minWidth: 0 }}>
               <PdfPane
                 key={`pane-${pane.sourceKey}`}
                 paneLanguage={pane.language}

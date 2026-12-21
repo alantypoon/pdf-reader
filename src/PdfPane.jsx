@@ -294,7 +294,8 @@ function renderMyPaperWindow(mount, start, end, pageH, totalPages, getWidth) {
  * Two source formats are supported:
  *
  *   1. Image mode:   "img:book:chapter:file:lang"
- *      → key: "scroll-{book}-{chapter}-{file}"  (e.g. "scroll-biology-oup-1a-2")
+ *      → key: "scroll-{book}-{chapter}-{file}"
+ *      Past-paper panes append their type to keep their scroll positions independent.
  *
  *   2. PDF mode:     URL like "/pdf-reader/data/textbooks/book/chapter/lang/file.pdf"
  *      → key: "scroll-{book}-{chapter}-{file}"  (extracted from URL path segments)
@@ -315,6 +316,9 @@ function getScrollCacheKey(source) {
     const book = parts[1] || 'default';
     const chapter = parts[2] || 'default';
     const file = parts[3] || 'default';
+    if (parts[4] === 'past-paper' && parts[5]) {
+      return `scroll-${book}-${chapter}-${file}-past-paper-${parts[5]}`;
+    }
     return `scroll-${book}-${chapter}-${file}`;
   }
 
