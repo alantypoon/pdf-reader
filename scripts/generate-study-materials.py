@@ -3,10 +3,13 @@
 generate-study-materials.py — Batch-generate AI study materials for Book reader.
 
 For each page, the script:
-  1. Extracts English text from page images via the AI Gateway (ett-vllm, multipart)
-  2. Generates English flashcards & MCQs (vllm text generation)
-  4. Translates the English materials into Traditional Chinese
-  5. Saves the bilingual result to MongoDB (pdf-reader.ai-generations)
+  1. Extracts page text with the AI Gateway's text-extraction function
+  2. Generates English flashcards & MCQs with its text-generation function
+  3. Translates the English materials into Traditional Chinese
+  4. Saves the bilingual result to MongoDB (pdf-reader.ai-generations)
+
+Set AIGATEWAY_SYSTEM_TOKEN in .env or the environment before running.
+For OCR, AIGATEWAY_TEXT_EXTRACTION_SYSTEM_TOKEN overrides it when configured.
 
 Usage:
   python generate-study-materials.py                          # all subjects
@@ -17,23 +20,25 @@ Usage:
   python generate-study-materials.py --force                  # regenerate existing
   python generate-study-materials.py -f                       # same as --force
   python generate-study-materials.py --force-to-regenerate    # same as --force
+  python generate-study-materials.py bafs-a-nss --skip-existing
+  python generate-study-materials.py bafs-b-nss --skip-existing
   python generate-study-materials.py --dry-run                # list what would be done
   python generate-study-materials.py --pages-per-section 3    # generate up to 3 sub-pages per section
 """
 
 import os
-import io
+import base64
 import sys
 import json
 import re
+import subprocess
 import time
 import argparse
 from datetime import datetime, timezone
 from pathlib import Path
 
 
-# Images are sent as-is; the AI Gateway's ett-vllm handler normalises
-# every uploaded image to a model-compatible canvas automatically.
+# Images are attached through the AI Gateway's top-level files field.
 _MAX_IMAGE_BYTES = 10 * 1024 * 1024  # 10 MB sanity cap
 
 # ── Paths ──────────────────────────────────────────────────
@@ -43,9 +48,7 @@ ENV_FILE = PROJECT_DIR / '.env'
 
 # ── Load .env (always prefer .env values for our config keys) ──
 _CONFIG_KEYS = {'PATH_DATA', 'PATH_TEXTBOOKS', 'PATH_PASTPAPERS', 'MONGODB_URI',
-                'VLLM_API_URL', 'VLLM_PROVIDER', 'VLLM_MODEL', 'VLLM_APIKEY',
-                'OLLAMA_PROVIDER', 'OLLAMA_MODEL', 'OLLAMA_APIKEY',
-                'AVAILABLE_MODELS_PATH'}
+                'AIGATEWAY_SYSTEM_TOKEN', 'AIGATEWAY_TEXT_EXTRACTION_SYSTEM_TOKEN'}
 if ENV_FILE.exists():
     env_vals = {}
     with open(ENV_FILE, encoding='utf-8') as fh:
@@ -61,7 +64,7 @@ if ENV_FILE.exists():
             if key not in _CONFIG_KEYS:
                 continue
 
-            # Handle multi-line quoted values (e.g. VLLM_APIKEY spanning lines)
+            # Handle multi-line quoted values.
             val = remainder.strip()
             if len(val) >= 2 and ((val.startswith('"') and val.endswith('"')) or
                                   (val.startswith("'") and val.endswith("'"))):
@@ -105,98 +108,20 @@ PATH_TEXTBOOKS = Path(os.environ.get('PATH_TEXTBOOKS', str(PATH_DATA / 'textbook
 
 MONGO_URI = os.environ.get('MONGODB_URI', 'mongodb://localhost:27017/pdf-reader')
 
-# ── VLLM / ett-vllm config (image → text extraction only) ──
-VLLM_URL = os.environ.get('VLLM_API_URL', 'http://aigateway.aied.hku.hk:8321/api/generate')
-VLLM_DEBUG_URL = VLLM_URL + ('&' if '?' in VLLM_URL else '?') + 'debug_log=1'
-VLLM_PROVIDER = os.environ.get('VLLM_PROVIDER', 'ett-vllm')
-VLLM_MODEL = os.environ.get('VLLM_MODEL', 'OpenGVLab/InternVL3_5-38B')
-VLLM_APIKEY = os.environ.get('VLLM_APIKEY', '')
-
-# ── Ollama config (text → study-material generation & translation) ──
-OLLAMA_PROVIDER = os.environ.get('OLLAMA_PROVIDER', 'ollama')
-OLLAMA_MODEL = os.environ.get('OLLAMA_MODEL', 'gpt-oss:120b')
-OLLAMA_APIKEY = os.environ.get('OLLAMA_APIKEY', '')
-
-# ── Model catalog (for looking up max_completion_tokens) ──
-AVAILABLE_MODELS_PATH = Path(os.environ.get('AVAILABLE_MODELS_PATH'))
-
-# Default max_tokens fallback — the gateway defaults to only 512 when omitted,
-# which is far too small for a complete study-materials JSON.
-_DEFAULT_MAX_TOKENS = 0
-
-
-def _load_ollama_max_tokens() -> int:
-    """Look up max_completion_tokens for the configured Ollama model from the catalog.
-
-    Returns the model's ``max_completion_tokens`` if found, otherwise falls back
-    to ``_DEFAULT_MAX_TOKENS``.
-    """
-    try:
-        if not AVAILABLE_MODELS_PATH.is_file():
-            return _DEFAULT_MAX_TOKENS
-        with open(AVAILABLE_MODELS_PATH, encoding='utf-8') as fh:
-            catalog = json.load(fh)
-    except (OSError, json.JSONDecodeError):
-        return _DEFAULT_MAX_TOKENS
-
-    ollama_models = catalog.get('ollama')
-    if not isinstance(ollama_models, list):
-        return _DEFAULT_MAX_TOKENS
-
-    target = OLLAMA_MODEL
-    if '|' in target:
-        target = target.split('|', 1)[-1]
-
-    for entry in ollama_models:
-        if not isinstance(entry, dict):
-            continue
-        if entry.get('id') == target:
-            value = entry.get('max_completion_tokens')
-            if value is not None:
-                value = int(value)
-                # Safety cap: values >32K often come from context_window,
-                # not actual max output. Sending num_predict=131072 to
-                # Ollama causes OOM crashes → "Error reading from remote server".
-                return value if value <= 32768 else _DEFAULT_MAX_TOKENS
-            return _DEFAULT_MAX_TOKENS
-
-    # Model not in catalog — try fuzzy match on the name part
-    target_clean = target.split(':', 1)[0].lower()
-    for entry in ollama_models:
-        if not isinstance(entry, dict):
-            continue
-        eid = str(entry.get('id', '')).lower()
-        if eid.startswith(target_clean):
-            value = entry.get('max_completion_tokens')
-            if value is not None:
-                value = int(value)
-                return value if value <= 32768 else _DEFAULT_MAX_TOKENS
-
-    return _DEFAULT_MAX_TOKENS
-
-
-def _get_max_tokens() -> int:
-    """Return the max_tokens value to use for generation/translation requests.
-
-    Reads from the model catalog once per process; uses a cached value after
-    the first call to avoid repeated file I/O.
-    """
-    global _DEFAULT_MAX_TOKENS
-    cached = getattr(_get_max_tokens, '_cached', None)
-    if cached is not None:
-        return cached
-    value = _load_ollama_max_tokens()
-    _get_max_tokens._cached = value
-    return value
+AIGATEWAY_URL = 'https://gentle.aied.hku.hk/v1/system/generate'
+AIGATEWAY_SYSTEM_TOKEN = os.environ.get('AIGATEWAY_SYSTEM_TOKEN', '')
+AIGATEWAY_TEXT_EXTRACTION_SYSTEM_TOKEN = (
+    os.environ.get('AIGATEWAY_TEXT_EXTRACTION_SYSTEM_TOKEN') or AIGATEWAY_SYSTEM_TOKEN
+)
 
 DB_NAME = 'pdf-reader'
 COLLECTION_NAME = 'ai-generations'
 ALIGNMENT_VERSION = 1
 DEFAULT_USER = 'alan'
-REQUEST_TIMEOUT = 120
+REQUEST_TIMEOUT = 300
 DELAY_BETWEEN_PAGES = 3   # seconds between pages (be gentle to the gateway)
-DEBUG = False    # set by --debug flag; prints request payloads + raw responses
-VERBOSE = False  # set by -v/--verbose; prints request summary + full response
+DEBUG = False    # set by --debug flag; prints raw gateway responses
+VERBOSE = False  # set by -v/--verbose; prints gateway response previews
 
 # ── Simplified Chinese Detection ───────────────────────────
 # Characters that exist ONLY in Simplified Chinese — i.e. their traditional
@@ -436,6 +361,15 @@ def content_exists(subject_id, book_id, section_id, page_id):
     return bool(en_ok and zh_ok)
 
 
+def any_record_exists(subject_id, book_id, section_id, page_id):
+    """Return True if any matching record exists, even if its content is incomplete."""
+    coll = _get_collection()
+    identity = _build_ai_identity(subject_id, book_id, section_id, page_id)
+    if coll.find_one(identity):
+        return True
+    return bool(coll.find_one(_build_legacy_ai_identity(book_id, section_id, page_id)))
+
+
 def en_exists_zh_missing(subject_id, book_id, section_id, page_id):
     """Return (en_content, True) if en is complete but zh is missing/broken, else (None, False)."""
     doc = _find_ai_doc(subject_id, book_id, section_id, page_id)
@@ -667,220 +601,166 @@ def save_content(subject_id, book_id, section_id, page_id, en_content, zh_conten
 import requests
 
 
-def _call_ett_vllm(payload, files=None, timeout=REQUEST_TIMEOUT):
-    """Call the AI Gateway (multipart/form-data).
-
-    Used for both image → text extraction (ett-vllm provider) and text-only
-    generation (ollama provider).  Only appends ``debug_log=1`` when the
-    ``--debug`` flag is active — the gateway's debug mode may return
-    metadata without the actual response content.
-    """
-    # Only use debug_log=1 when --debug is explicitly set.
-    # The debug URL may cause the gateway to omit the actual response text.
-    url = VLLM_DEBUG_URL if DEBUG else VLLM_URL
-    headers = {'Accept': 'text/event-stream'}
-    form = []
-    for key, value in payload.items():
-        form.append((key, (None, str(value) if not isinstance(value, str) else value)))
-    if files:
-        form.extend(files)
-
-    if DEBUG or VERBOSE:
-        tag = 'DEBUG' if DEBUG else 'VERBOSE'
-        _log_request(url, payload, files, tag)
-
-    resp = requests.post(url, files=form, headers=headers, timeout=timeout)
-    resp.raise_for_status()
-    raw = resp.text
-
-    if DEBUG or VERBOSE:
-        tag = 'DEBUG' if DEBUG else 'VERBOSE'
-        _log_response(resp.status_code, raw, tag)
-
-    return raw
-
-
-def _log_request(url, payload, files, tag='DEBUG'):
-    """Print the API request in a readable format.
-
-    In verbose mode (-v), shows a compact summary.  In debug mode (--debug),
-    shows the full pretty-printed request payload.
-    """
-    print(f'\n{"─"*50}')
-    print(f'[{tag}] POST {url}')
-    print(f'[{tag}] Form fields:')
-    # Build a display-safe copy of the payload
-    display = {}
-    for k, v in payload.items():
-        if k == 'apiKey':
-            display[k] = '<redacted>'
-        elif isinstance(v, str) and len(v) > 200:
-            display[k] = v[:200] + f'… ({len(v)} chars)'
-        else:
-            display[k] = v
-    # Pretty-print the payload as JSON for readability
-    print(json.dumps(display, indent=2, ensure_ascii=False))
-    if files:
-        print(f'[{tag}] Files ({len(files)}):')
-        for field_name, (filename, fh, mime) in files:
-            try:
-                pos = fh.tell()
-                fh.seek(0, 2)
-                size = fh.tell()
-                fh.seek(pos)
-            except Exception:
-                size = '?'
-            print(f'  {field_name}: {filename} ({mime}, {size} bytes)')
-    else:
-        print(f'[{tag}] Files: (none — text-only request)')
-    print(f'{"─"*50}')
-
-
-def _log_response(status, text, tag='DEBUG'):
-    """Print the API response in a readable format.
-
-    Attempts to pretty-print the response as JSON.  Falls back to raw text
-    if the response is not valid JSON.
-    """
-    print(f'[{tag}] HTTP {status}  ({len(text)} bytes)')
-    try:
-        parsed = json.loads(text)
-        # Remove verbose detail fields for cleaner output unless in debug mode
-        if tag != 'DEBUG':
-            summary_keys = {'success', 'model', 'provider', 'error', 'response',
-                           'text', 'output', 'content', 'generation'}
-            filtered = {k: v for k, v in parsed.items() if k in summary_keys}
-            # If we filtered out everything useful, fall back to full
-            if not filtered or (len(filtered) == 1 and 'success' in filtered):
-                filtered = parsed
-            print(f'[{tag}] Response (pretty-printed):')
-            print(json.dumps(filtered, indent=2, ensure_ascii=False))
-        else:
-            print(f'[{tag}] Response (pretty-printed):')
-            print(json.dumps(parsed, indent=2, ensure_ascii=False))
-        # Warn if gateway reports success but response is empty
-        if isinstance(parsed, dict) and parsed.get('success') and not parsed.get('response') and not parsed.get('text') and not parsed.get('output'):
-            gen = parsed.get('generation', {})
-            out_size = gen.get('output_size') if isinstance(gen, dict) else None
-            if out_size and out_size > 0:
-                print(f'[{tag}] ⚠  WARNING: Gateway reports success (output_size={out_size}) but response field is empty!')
-                print(f'[{tag}] ⚠  The debug_log=1 parameter may be stripping the response content.')
-                print(f'[{tag}] ⚠  Try running without --debug to get actual model output.')
-    except (json.JSONDecodeError, TypeError):
-        print(f'[{tag}] Response body (raw):\n{text}')
-    print(f'{"─"*50}\n')
-
-
-def _build_text_payload(prompt, model=None):
-    """Return form-field dict for text-only generation/translation via the ollama provider.
-
-    max_tokens is read from the model catalog (available-models.json).
-    Omitted when 0 — lets the gateway determine the optimal value.
-    """
-    fields = {
-        'provider': OLLAMA_PROVIDER,
-        'model': model if model is not None else OLLAMA_MODEL,
-        'apiKey': OLLAMA_APIKEY,
-        'prompt': prompt,
+def _call_gateway_function(function_key, messages, retries=3):
+    """Call a text-generation function using the AI Gateway's JSON/SSE API."""
+    payload = {
+        'system-token': AIGATEWAY_SYSTEM_TOKEN,
+        'function-key': function_key,
+        'messages': messages,
+        'stream': True,
     }
-    mt = _get_max_tokens()
-    if mt > 0:
-        fields['max_tokens'] = str(mt)
-    return fields
+
+    last_error = None
+    for attempt in range(retries + 1):
+        try:
+            print(f'  [gateway] POST {AIGATEWAY_URL}  function={function_key}')
+            response = requests.post(
+                AIGATEWAY_URL,
+                json=payload,
+                headers={'Accept': 'text/event-stream'},
+                timeout=REQUEST_TIMEOUT,
+            )
+            response.raise_for_status()
+            raw = response.content.decode('utf-8')
+            print(f'  [gateway] HTTP {response.status_code}  ({len(raw)} bytes)')
+            if DEBUG:
+                print(f'[gateway:response] {raw[:4000]}')
+            elif VERBOSE:
+                print(f'[gateway:response] {raw[:1000]}')
+            return raw
+        except requests.HTTPError as error:
+            status = error.response.status_code if error.response is not None else None
+            last_error = error
+            if status in (502, 503, 504) and attempt < retries:
+                delay = min(1000 * (2 ** attempt), 10000) / 1000.0
+                print(f'  [gateway] {function_key} attempt {attempt + 1} failed ({status}), retrying in {delay:.0f}s …')
+                time.sleep(delay)
+                continue
+            break
+        except requests.RequestException as error:
+            last_error = error
+            if attempt < retries:
+                delay = min(1000 * (2 ** attempt), 10000) / 1000.0
+                print(f'  [gateway] {function_key} attempt {attempt + 1} failed ({error}), retrying in {delay:.0f}s …')
+                time.sleep(delay)
+                continue
+            break
+    raise last_error
 
 
-def _extract_text(raw_text):
-    """Pull plain text content from the gateway's JSON / SSE response.
+def _gateway_text(value):
+    """Extract text from common Gateway and OpenAI response shapes."""
+    if isinstance(value, str):
+        return value
+    if isinstance(value, list):
+        return ''.join(_gateway_text(item) for item in value)
+    if not isinstance(value, dict):
+        return ''
 
-    Handles all known gateway response shapes (ett-vllm, vllm, OpenAI-compatible,
-    etc.).  Kept in sync with all-in-one.py's extract_text_from_ett_result.
+    files = value.get('files')
+    if isinstance(files, list):
+        file_texts = []
+        for file_info in files:
+            if isinstance(file_info, dict):
+                file_text = (
+                    file_info.get('text')
+                    or file_info.get('response')
+                    or file_info.get('output')
+                )
+                if isinstance(file_text, str) and file_text.strip():
+                    file_texts.append(file_text.strip())
+        if file_texts:
+            return '\n\n'.join(file_texts)
 
-    Returns (text, warning_message).  warning_message is None when everything is ok.
-    """
+    master_summary = value.get('masterSummary')
+    if master_summary:
+        if isinstance(master_summary, dict):
+            master_summary = master_summary.get('text') or master_summary.get('summary')
+        text = _gateway_text(master_summary)
+        if text:
+            return text
+
+    for key in ('response', 'full_response', 'text', 'output'):
+        text = _gateway_text(value.get(key))
+        if text:
+            return text
+
+    choices = value.get('choices')
+    if isinstance(choices, list):
+        for choice in choices:
+            if isinstance(choice, dict):
+                text = _gateway_text(choice.get('delta') or choice.get('message') or choice.get('content'))
+                if text:
+                    return text
+
+    candidates = value.get('candidates')
+    if isinstance(candidates, list):
+        for candidate in candidates:
+            if isinstance(candidate, dict):
+                text = _gateway_text(candidate.get('content'))
+                if text:
+                    return text
+
+    if value.get('type') == 'text' and isinstance(value.get('text'), str):
+        return value['text']
+    if 'summary' in value or 'flashcards' in value or 'mcq' in value:
+        return json.dumps(value, ensure_ascii=False)
+    return _gateway_text(value.get('content') or value.get('parts') or value.get('generation'))
+
+
+def _decode_gateway_response(raw_text):
+    """Return (text, warning) from a JSON envelope or SSE response."""
     try:
         parsed = json.loads(raw_text)
     except (json.JSONDecodeError, TypeError):
+        parsed = None
+
+    if isinstance(parsed, dict):
+        if parsed.get('error') and (
+            parsed.get('success') is False
+            or not any(parsed.get(key) for key in ('response', 'text', 'output'))
+        ):
+            return '', str(parsed['error'])
+        text = _gateway_text(parsed)
+        if text:
+            return text.strip(), None
+    elif isinstance(parsed, str):
+        return parsed.strip(), None
+    elif isinstance(parsed, list):
+        text = _gateway_text(parsed)
+        if text:
+            return text.strip(), None
+
+    chunks = []
+    saw_sse_data = False
+    for line in raw_text.splitlines():
+        line = line.strip()
+        if not line.startswith('data:'):
+            continue
+        saw_sse_data = True
+        data = line[5:].strip()
+        if not data or data == '[DONE]':
+            continue
+        try:
+            chunk = json.loads(data)
+        except json.JSONDecodeError:
+            chunks.append(data)
+            continue
+        if isinstance(chunk, dict) and chunk.get('success') is False and chunk.get('error'):
+            return '', str(chunk['error'])
+        chunks.append(_gateway_text(chunk))
+
+    if saw_sse_data:
+        text = ''.join(chunks).strip()
+        return text, None if text else 'Gateway returned an empty stream'
+    if parsed is not None:
         return raw_text.strip(), None
+    return raw_text.strip(), None
 
-    if not isinstance(parsed, dict):
-        return raw_text.strip(), None
 
-    # ── Gateway-level error — surface the error message ──
-    gateway_error = parsed.get('error')
-    if gateway_error and not parsed.get('response') and not parsed.get('files'):
-        err_msg = str(gateway_error)
-        # Also check for output_size: 0 which indicates model produced nothing
-        gen = parsed.get('generation', {})
-        if isinstance(gen, dict) and gen.get('output_size') == 0:
-            err_msg += ' (model produced zero output tokens — the model may not be loaded or is not responding)'
-        return '', err_msg
-
-    # ── Detect zero-output success responses ──
-    generation = parsed.get('generation', {})
-    if isinstance(generation, dict):
-        output_size = generation.get('output_size', None)
-        if output_size == 0 and parsed.get('success'):
-            # Model returned success but generated zero tokens
-            model = parsed.get('model', 'unknown')
-            provider = parsed.get('provider', 'unknown')
-            return '', (
-                f'Gateway returned success but model produced zero output tokens '
-                f'(provider={provider}, model={model}). '
-                f'The model may not be loaded or may not support the requested task.'
-            )
-        # ── Detect success with output_size > 0 but empty response field ──
-        # This happens when debug_log=1 is used — the gateway returns metadata
-        # but omits the actual response text.
-        if output_size and output_size > 0 and parsed.get('success') and not parsed.get('response') and not parsed.get('text'):
-            model = parsed.get('model', 'unknown')
-            provider = parsed.get('provider', 'unknown')
-            return '', (
-                f'Gateway returned success (output_size={output_size}) but the '
-                f'response field is empty. This is likely caused by the '
-                f'debug_log=1 query parameter. Rerun without --debug.'
-            )
-
-    # ── Collect text from every possible field ──
-    text = parsed.get('response', '') or parsed.get('text', '') or parsed.get('output', '') or ''
-
-    # masterSummary may be a string or a dict
-    master = parsed.get('masterSummary', '')
-    if isinstance(master, str) and master.strip():
-        text = master
-    elif isinstance(master, dict):
-        text = master.get('text', '') or master.get('summary', '') or text
-
-    # Per-file text (multipart image extraction responses)
-    parts = []
-    for file_info in (parsed.get('files') or []):
-        if isinstance(file_info, dict):
-            file_text = (
-                file_info.get('text', '')
-                or file_info.get('response', '')
-                or file_info.get('output', '')
-                or ''
-            )
-            if file_text.strip():
-                parts.append(file_text.strip())
-    if parts:
-        if not text.strip():
-            text = '\n\n'.join(parts)
-        else:
-            text = text + '\n\n' + '\n\n'.join(parts)
-
-    # generation field (used by some gateway versions)
-    if not text.strip() and isinstance(generation, str) and generation.strip():
-        text = generation
-    elif not text.strip() and isinstance(generation, dict):
-        text = generation.get('text', '') or generation.get('response', '') or ''
-
-    # content field (older wrappers)
-    if not text.strip():
-        content = parsed.get('content', '')
-        if isinstance(content, str) and content.strip():
-            text = content
-
-    return text.strip(), None
+def _extract_text(raw_text):
+    """Pull transcription text from the Gateway's JSON or SSE response."""
+    return _decode_gateway_response(raw_text)
 
 
 def _parse_generated_json(raw_text):
@@ -898,6 +778,19 @@ def _parse_generated_json(raw_text):
     if isinstance(parsed, dict):
         # ── vllm / ett-vllm wrapper: { "response": "```json\\n{...}\\n```" } ──
         # Matches server's parseGeneratedContent logic exactly
+        files = parsed.get('files')
+        if isinstance(files, list):
+            combined = '\n\n'.join(
+                f.get('text', '') or f.get('response', '') or f.get('output', '')
+                for f in files if isinstance(f, dict)
+            )
+            m = re.search(r'\{[\s\S]*\}', combined)
+            if m:
+                try:
+                    return json.loads(m.group(0))
+                except json.JSONDecodeError:
+                    pass
+
         if isinstance(parsed.get('response'), str) and parsed['response'].strip():
             inner = parsed['response']
             # Strip markdown fences
@@ -915,8 +808,7 @@ def _parse_generated_json(raw_text):
                     try:
                         return json.loads(fixed)
                     except json.JSONDecodeError:
-                        return {'raw': inner}
-            return {'raw': inner}
+                        pass
 
         # ── OpenAI-compatible: { choices: [{ message: { content: "..." } }] } ──
         choices = parsed.get('choices')
@@ -937,18 +829,6 @@ def _parse_generated_json(raw_text):
         if parsed.get('error') and not parsed.get('response'):
             return {'error': str(parsed['error']), 'raw': raw_text}
 
-        # ── files[].text concatenation ──
-        if isinstance(parsed.get('files'), list):
-            combined = '\n\n'.join(
-                f.get('text', '') for f in parsed['files'] if isinstance(f, dict)
-            )
-            m = re.search(r'\{[\s\S]*\}', combined)
-            if m:
-                try:
-                    return json.loads(m.group(0))
-                except json.JSONDecodeError:
-                    pass
-
         # ── text / content field ──
         for key in ('text', 'content'):
             val = parsed.get(key)
@@ -960,21 +840,8 @@ def _parse_generated_json(raw_text):
                     except json.JSONDecodeError:
                         pass
 
-    # Try SSE stream aggregation
-    collected = ''
-    for line in raw_text.split('\n'):
-        if line.startswith('data: '):
-            chunk = line[6:].strip()
-            if chunk and chunk != '[DONE]':
-                try:
-                    c = json.loads(chunk)
-                    choices = c.get('choices')
-                    if choices:
-                        collected += choices[0].get('delta', {}).get('content', '')
-                    elif isinstance(c.get('content'), str):
-                        collected += c['content']
-                except json.JSONDecodeError:
-                    pass
+    # Aggregate streamed function responses before parsing their JSON content.
+    collected, _ = _decode_gateway_response(raw_text)
     if collected:
         m = re.search(r'\{[\s\S]*\}', collected)
         if m:
@@ -999,11 +866,10 @@ def _parse_generated_json(raw_text):
 
 
 
-def _read_image_for_ett(image_path):
+def _read_image(image_path):
     """Return (bytes, mime_type) for an image file.
 
-    The AI Gateway's ett-vllm handler normalises every uploaded image
-    to a consistent canvas, so no client-side resize is needed.
+    The Gateway accepts supported image formats as data URLs.
     """
     img_bytes = image_path.read_bytes()
     if len(img_bytes) > _MAX_IMAGE_BYTES:
@@ -1055,56 +921,62 @@ def _find_page_images(subject, book, section_num, page_num, language):
 
 
 def extract_page_text(subject, book, section_num, page_num, language='en'):
-    """Send page images to the AI Gateway (ett-vllm) for OCR-like text extraction.
-
-    Images are sent as multipart/form-data — the ett-vllm provider requires this."""
+    """Transcribe a page image through the shared AI Gateway library."""
     selected = _find_page_images(subject, book, section_num, page_num, language)
-
-    prompt = (
-        '從這些教科書頁面圖像中提取並轉錄所有文字內容。包括所有標題、正文和圖片說明。必須用繁體中文（Traditional Chinese）輸出，不要使用簡體中文（Simplified Chinese）。'
-        if language == 'tc' else
-        'Extract and transcribe all text content from these textbook page images. '
-        'Include all headings, body text, and captions.'
-    )
-
-    payload = {
-        'provider': VLLM_PROVIDER,
-        'model': VLLM_MODEL,
-        'apiKey': VLLM_APIKEY,
-        'prompt': prompt,
-        'stream': 'false',
-        'wordCount': '3000',
-    }
-    files_list = []
+    files = []
     for img_path in selected:
-        img_bytes, mime_type = _read_image_for_ett(img_path)
-        files_list.append(('files', (img_path.name, io.BytesIO(img_bytes), mime_type)))
-    raw = _call_ett_vllm(payload, files=files_list)
+        img_bytes, mime_type = _read_image(img_path)
+        image_data = base64.b64encode(img_bytes).decode('ascii')
+        files.append({
+            'name': img_path.name,
+            'mime_type': mime_type,
+            'data_url': f'data:{mime_type};base64,{image_data}',
+        })
+    helper_path = SCRIPT_DIR / 'add-section-names-gateway.mjs'
+    request = {
+        'systemToken': AIGATEWAY_TEXT_EXTRACTION_SYSTEM_TOKEN,
+        'gatewayUrl': AIGATEWAY_URL,
+        'files': files,
+    }
+    try:
+        response = subprocess.run(
+            ['node', str(helper_path)],
+            input=json.dumps(request),
+            capture_output=True,
+            check=False,
+            text=True,
+            timeout=330,
+        )
+    except subprocess.TimeoutExpired as error:
+        raise RuntimeError('AI Gateway text-extraction timed out') from error
+    except OSError as error:
+        raise RuntimeError(f'Could not run the AI Gateway helper: {error}') from error
 
-    text, gateway_warning = _extract_text(raw)
-    if gateway_warning:
-        print(f'  [{language}] ⚠  Gateway warning: {gateway_warning}')
+    if response.returncode != 0:
+        detail = response.stderr.strip() or f'Node helper exited with status {response.returncode}'
+        raise RuntimeError(f'AI Gateway text-extraction failed: {detail}')
+    try:
+        result = json.loads(response.stdout)
+    except json.JSONDecodeError as error:
+        raise RuntimeError('AI Gateway helper returned invalid JSON') from error
+    text = result.get('text')
+    if not isinstance(text, str):
+        raise RuntimeError('AI Gateway helper response did not contain text')
+    raw = response.stdout
 
-    # Detect when _extract_text fell back to returning raw JSON wrapper
-    looks_like_json_wrapper = text.strip().startswith('{') and (
-        '"success"' in text or '"provider"' in text or '"generation"' in text
-    )
-
-    if not text.strip() or looks_like_json_wrapper:
-        safe_payload = {k: ('<redacted>' if k == 'apiKey' else v) for k, v in payload.items()}
-        safe_payload['files'] = [str(s) for s in selected]
+    if not text.strip() or (
+        text.strip().startswith('{') and '"success"' in text
+    ):
         print(f'  [{language}] ERROR: Gateway returned no usable text')
-        if gateway_warning:
-            print(f'  [{language}] Reason: {gateway_warning}')
-        print(f'  [{language}] Request payload:')
-        print(f'  [{language}] {json.dumps(safe_payload, indent=2, ensure_ascii=False)}')
+        print(f'  [{language}] Image files: {", ".join(str(path) for path in selected)}')
         print(f'  [{language}] Raw response ({len(raw)} bytes):')
         print(f'  [{language}] {raw[:2000]}')
         raise RuntimeError(
             f'Gateway returned no usable text for subject={subject} book={book} '
             f'section={section_num} page={page_num} language={language}'
-            + (f' — {gateway_warning}' if gateway_warning else '')
         )
+    if len(text) <= 120:
+        print(f'  [{language}] Short extraction result: {text!r}')
     return text
 
 
@@ -1209,72 +1081,13 @@ def _build_translation_prompt(chapter, section_name, page_num, target_lang, sour
 
 # ── Core generation ────────────────────────────────────────
 
-# Strip provider prefix from model name if present (e.g. "ollama|gpt-oss:120b" → "gpt-oss:120b")
-def _strip_provider_prefix(model_name):
-    return model_name.split('|', 1)[-1] if '|' in model_name else model_name
-
-
 def _call_generation_via_gateway(prompt, retries=3):
-    """Send a text-generation prompt to the AI Gateway with retry on 502/503/504.
-
-    Matches the server's ``runPromptViaGateway`` logic: exponential backoff
-    on transient upstream errors, with debug dumps on first failure.
-
-    Unlike ``_call_ett_vllm`` (used for image extraction), this function
-    always uses the production URL — the debug_log query parameter can
-    strip response content, and generation calls should never use it.
-    """
-    gen_model = _strip_provider_prefix(OLLAMA_MODEL)
-    inner_payload = _build_text_payload(prompt, model=gen_model)
-    headers = {'Accept': 'text/event-stream'}
-    form = [(k, (None, str(v) if not isinstance(v, str) else v)) for k, v in inner_payload.items()]
-
-    last_error = None
-    for attempt in range(retries + 1):
-        try:
-            if DEBUG or VERBOSE:
-                tag = 'DEBUG' if DEBUG else 'VERBOSE'
-                _log_request(VLLM_URL, inner_payload, None, tag)
-            else:
-                # Always show a compact summary for generation calls
-                prompt_len = len(inner_payload.get('prompt', ''))
-                print(f'  [gateway] POST {VLLM_URL}  model={gen_model}  prompt={prompt_len} chars')
-            resp = requests.post(VLLM_URL, files=form, headers=headers, timeout=180)
-            resp.raise_for_status()
-            raw = resp.text
-            if DEBUG or VERBOSE:
-                tag = 'DEBUG' if DEBUG else 'VERBOSE'
-                _log_response(resp.status_code, raw, tag)
-            else:
-                print(f'  [gateway] HTTP {resp.status_code}  ({len(raw)} bytes)')
-            return raw
-        except requests.HTTPError as error:
-            status = error.response.status_code if hasattr(error, 'response') and error.response is not None else None
-            # Log error response body in verbose/debug modes
-            if (DEBUG or VERBOSE) and hasattr(error, 'response') and error.response is not None:
-                try:
-                    err_body = error.response.text
-                except Exception:
-                    err_body = '[unable to read response body]'
-                tag = 'DEBUG' if DEBUG else 'VERBOSE'
-                _log_response(status, err_body, tag)
-            last_error = error
-            if status in (502, 503, 504):
-                if attempt < retries:
-                    delay = min(1000 * (2 ** attempt), 10000) / 1000.0  # seconds
-                    print(f'  [gateway] gen attempt {attempt + 1} failed ({status}), retrying in {delay:.0f}s …')
-                    time.sleep(delay)
-                    continue
-            else:
-                break  # non-retryable error (4xx, etc.) — don't retry
-        except requests.RequestException as error:
-            last_error = error
-            if attempt < retries:
-                delay = min(1000 * (2 ** attempt), 10000) / 1000.0
-                print(f'  [gateway] gen attempt {attempt + 1} failed ({error}), retrying in {delay:.0f}s …')
-                time.sleep(delay)
-                continue
-    raise last_error
+    """Generate study-material JSON with the Gateway's text-generation function."""
+    return _call_gateway_function(
+        'text-generation',
+        [{'role': 'user', 'content': prompt}],
+        retries=retries,
+    )
 
 
 def _run_generation(prompt):
@@ -1282,16 +1095,6 @@ def _run_generation(prompt):
     raw = _call_generation_via_gateway(prompt)
     parsed = _parse_generated_json(raw)
     return _normalize_generated_content(parsed)
-
-
-def _run_vllm(prompt):
-    """Send a text-generation prompt (gateway-first, Ollama-fallback).
-
-    Returns the normalized content dict.  If the JSON was truncated/unparseable,
-    ``_parse_error`` will be present in the result — callers should validate
-    with ``_validate_content_structure`` before saving.
-    """
-    return _run_generation(prompt)
 
 
 def generate_for_page(subject, book, section_num, page_num, section_name, force=False):
@@ -1316,7 +1119,7 @@ def generate_for_page(subject, book, section_num, page_num, section_name, force=
         if has_en:
             print(f'  [{label}] English content exists, zh missing — translating directly from en')
             zh_result = _generate_with_retry(
-                lambda: _run_vllm(
+                lambda: _run_generation(
                     _build_translation_prompt(book, section_name, page_num, 'tc', existing_en, '', _subject_name),
                 ),
                 label, 'zh-translation',
@@ -1334,7 +1137,7 @@ def generate_for_page(subject, book, section_num, page_num, section_name, force=
     # ── Step 2: Generate English study materials (with retry) ──
     print(f'  [{label}] Generating English study materials …')
     en_result = _generate_with_retry(
-        lambda: _run_vllm(
+        lambda: _run_generation(
             _build_gen_prompt(book, section_name, page_num, 'en', en_text, _subject_name),
         ),
         label, 'en-generation',
@@ -1353,7 +1156,7 @@ def generate_for_page(subject, book, section_num, page_num, section_name, force=
     # ── Step 4: Translate to Traditional Chinese (with retry) ──
     print(f'  [{label}] Translating to Traditional Chinese …')
     zh_result = _generate_with_retry(
-        lambda: _run_vllm(
+        lambda: _run_generation(
             _build_translation_prompt(book, section_name, page_num, 'tc', en_result, zh_text, _subject_name),
         ),
         label, 'zh-translation',
@@ -1712,6 +1515,10 @@ def main():
         help='Same as -f/--force: regenerate even if a document already exists in MongoDB',
     )
     parser.add_argument(
+        '--skip-existing', action='store_true',
+        help='Skip any page with an existing MongoDB record, including incomplete records',
+    )
+    parser.add_argument(
         '--dry-run', action='store_true',
         help='List pages that would be processed without calling the AI gateway',
     )
@@ -1730,7 +1537,7 @@ def main():
     )
     parser.add_argument(
         '--debug', action='store_true',
-        help='Print full request payloads and raw responses sent to the AI gateway',
+        help='Print raw responses returned by the AI gateway',
     )
     parser.add_argument(
         '--simplified-chinese-detection', action='store_true',
@@ -1741,8 +1548,7 @@ def main():
     )
     parser.add_argument(
         '-v', '--verbose', action='store_true',
-        help='Print the gateway request payload (with redacted API key) and full '
-             'response body for every AI call',
+        help='Print response previews for each AI call',
     )
     parser.add_argument(
         '--erase-topic-before-writing', action='store_true',
@@ -1750,12 +1556,20 @@ def main():
     )
     args = parser.parse_args()
 
+    if args.skip_existing and (
+        args.force or args.erase_topic_before_writing or args.simplified_chinese_detection
+    ):
+        parser.error(
+            '--skip-existing cannot be combined with --force, --erase-topic-before-writing, '
+            'or --simplified-chinese-detection'
+        )
+
     # ── Validate configuration ─────────────────────────────
-    if not VLLM_APIKEY:
-        print('ERROR: VLLM_APIKEY is not set.  Configure it in your .env file.')
+    if not AIGATEWAY_SYSTEM_TOKEN:
+        print('ERROR: AIGATEWAY_SYSTEM_TOKEN is not set. Configure it in .env or the environment.')
         sys.exit(1)
-    if not OLLAMA_APIKEY:
-        print('ERROR: OLLAMA_APIKEY is not set.  Configure it in your .env file.')
+    if not AIGATEWAY_TEXT_EXTRACTION_SYSTEM_TOKEN:
+        print('ERROR: AIGATEWAY_TEXT_EXTRACTION_SYSTEM_TOKEN is not set, and AIGATEWAY_SYSTEM_TOKEN is unavailable as a fallback.')
         sys.exit(1)
 
     if not PATH_TEXTBOOKS.is_dir():
@@ -1787,13 +1601,11 @@ def main():
         print(f'No subjects found under {PATH_TEXTBOOKS}')
         sys.exit(1)
 
-    active_url = VLLM_DEBUG_URL if DEBUG else VLLM_URL
     print(f'Subjects  : {", ".join(subjects)}')
     print(f'Data dir  : {PATH_TEXTBOOKS}')
-    print(f'VLLM URL  : {active_url}')
-    print(f'VLLM prov : {VLLM_PROVIDER}  |  model: {VLLM_MODEL}')
-    print(f'Ollama    : {OLLAMA_PROVIDER}  |  model: {OLLAMA_MODEL}')
+    print(f'AI Gateway: {AIGATEWAY_URL}')
     print(f'Force     : {args.force}')
+    print(f'Skip exist: {args.skip_existing}')
     print(f'Dry-run   : {args.dry_run}')
     print(f'Pages/sect: {args.pages_per_section}')
     print(f'Limit     : {args.limit if args.limit else "unlimited"}')
@@ -1895,7 +1707,14 @@ def main():
                         total_pages += 1
                         label = f'{subj}/{bk}/{sec_num}/{pg}'
 
-                        if content_exists(subj, bk, sec_num, pg) and not args.force:
+                        already_exists = False
+                        if not args.force:
+                            already_exists = (
+                                any_record_exists(subj, bk, sec_num, pg)
+                                if args.skip_existing
+                                else content_exists(subj, bk, sec_num, pg)
+                            )
+                        if already_exists:
                             total_skipped += 1
                             print(f'    [skip] {label}  — {sec_name[:50]} (already in DB)')
                             if args.limit > 0 and total_skipped >= args.limit:

@@ -83,3 +83,49 @@ test('PP-year panes use independent persisted scroll keys', () => {
     'scroll-chemistry-2025-1-past-paper-ans',
   ]);
 });
+
+test('textbook editions sync while past-paper panes remain independent', () => {
+  assert.equal((source.match(/getScrollTargetsForElement\(stage, (?:m\.target|touchScrollTarget), getBucketForElement\)/g) || []).length, 4);
+  const start = source.indexOf('function getScrollTargetsForElement(');
+  const end = source.indexOf('\n}', start) + 2;
+  assert.ok(start !== -1 && end > start, 'scroll target helper must be present');
+  const getScrollTargets = vm.runInNewContext(`${source.slice(start, end)}\ngetScrollTargetsForElement;`);
+
+  const makeTarget = (name, bucket, paneClass = '') => ({
+    name,
+    bucket,
+    closest: (selector) => (selector === '.pp-year-pane' && paneClass === 'pp-year-pane' ? {} : null),
+  });
+  const englishStudent = makeTarget('english-student', 'textbook');
+  const chineseStudent = makeTarget('chinese-student', 'textbook');
+  const englishTeacher = makeTarget('english-teacher', 'textbook');
+  const chineseTeacher = makeTarget('chinese-teacher', 'textbook');
+  const pastPaper = makeTarget('past-paper', 'past-paper');
+  const myPaper = makeTarget('my-paper', 'my-paper');
+  const yearlyPastPaper = makeTarget('yearly-past-paper', 'past-paper', 'pp-year-pane');
+  const stage = {
+    querySelectorAll: () => [
+      englishStudent,
+      chineseStudent,
+      englishTeacher,
+      chineseTeacher,
+      pastPaper,
+      myPaper,
+      yearlyPastPaper,
+    ],
+  };
+  const getBucket = (element) => element.bucket;
+
+  assert.deepEqual(
+    [...getScrollTargets(stage, englishStudent, getBucket)],
+    [englishStudent, chineseStudent, englishTeacher, chineseTeacher],
+  );
+  assert.deepEqual([...getScrollTargets(stage, pastPaper, getBucket)], [pastPaper]);
+  assert.deepEqual([...getScrollTargets(stage, myPaper, getBucket)], [myPaper]);
+  assert.deepEqual([...getScrollTargets(stage, yearlyPastPaper, getBucket)], [yearlyPastPaper]);
+});
+
+test('wheel and gesture end deltas use the shared scroll target selection', () => {
+  assert.equal((source.match(/getScrollTargetsForElement\(stage, scrollTarget, getBucketForElement\)/g) || []).length, 1);
+  assert.equal((source.match(/getScrollTargetsForElement\(stage, touchScrollTarget, getBucketForElement\)/g) || []).length, 3);
+});

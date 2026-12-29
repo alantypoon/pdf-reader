@@ -487,6 +487,7 @@ button, input, select {
 .sidebar {
   position: relative;
   width: 100%;
+  container: sidebar / inline-size;
   height: calc(100dvh - var(--bottom-toolbar-offset, 0px));
   padding: 24px 24px calc(-48px + var(--bottom-toolbar-offset, 0px));
   background: rgba(255, 255, 255, 0.9);
@@ -1504,6 +1505,20 @@ button, input, select {
   border-radius: 12px;
   overflow: hidden;
   background: white;
+}
+
+.subject-toggle-label-short {
+  display: none;
+}
+
+@container sidebar (max-width: 520px) {
+  .subject-toggle-label-full {
+    display: none;
+  }
+
+  .subject-toggle-label-short {
+    display: inline;
+  }
 }
 
 .toggle-group-triple .toggle-btn {
@@ -4741,6 +4756,12 @@ button, input, select {
   display: flex;
   justify-content: flex-end;
   animation: fadeIn 180ms ease;
+  pointer-events: none;
+}
+
+.resources-drawer-overlay > .resources-drawer,
+.resources-drawer-overlay > .ai-drawer {
+  pointer-events: auto;
 }
 
 .resources-drawer {

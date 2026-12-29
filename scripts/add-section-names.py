@@ -7,11 +7,17 @@ Usage:
     python3 scripts/add-section-names.py biology-oup/1a
     python3 scripts/add-section-names.py math-oup/4a
     python3 scripts/add-section-names.py math-oup/4a/1   # only book 4a, section 1
+    python3 scripts/add-section-names.py bafs-a-nss
+    python3 scripts/add-section-names.py bafs-b-nss
 
 Given a subject directory (e.g. math-oup), loops over every book subdirectory
 that contains an en/ folder.  Given a specific book path (e.g. math-oup/4a),
 processes just that one book.  Given a book path with a trailing section
 number (e.g. math-oup/4a/1), processes only that section within that book.
+
+Set AIGATEWAY_TEXT_EXTRACTION_SYSTEM_TOKEN and AIGATEWAY_SYSTEM_TOKEN in .env
+or the environment before running. The extraction-specific token is used only
+for image extraction; the general token is used for title and translation.
 
 Extracts each English section name from the first page image of that section
 and fills contents[].en.name in contents.json.
@@ -21,17 +27,25 @@ Then translates the English section names to Chinese and fills contents[].tc.nam
 Image sources:
     data/biology-oup/1a/en/contents/pages/1-1.png
     data/math-oup/4a/en/contents/pages/01-1.png
+    data/textbooks/bafs-a-nss/1/en/contents.tn/pages/1-1.png
     ...
 
-Uses the AI Gateway ETT flow for image-to-text extraction (ett-vllm),
-and gpt-oss:20b via ollama provider for English→Chinese translation.
+Uses the AI Gateway's text-extraction function for image-to-text extraction
+and its text-generation function to identify and translate section names.
+
+BAFS reference sources:
+    EDB curriculum documents:
+    https://www.edb.gov.hk/en/curriculum-development/kla/technology-edu/curriculum-doc/index.html
+    EDB BAFS learning and teaching resources:
+    https://www.edb.gov.hk/en/curriculum-development/kla/technology-edu/resources/business-edu/resources.html
 """
 
 import argparse
+import base64
 import json
-import mimetypes
 import os
 import re
+import subprocess
 import sys
 import time
 from io import BytesIO
@@ -41,58 +55,8 @@ import requests
 from PIL import Image
 
 
-# Set by -v/--verbose — prints full request payload + response (pretty JSON)
+# Set by -v/--verbose — prints request details + response previews.
 VERBOSE = False
-
-
-def _log_request(url, form_fields, tag='VERBOSE'):
-    """Print the outgoing multipart form request in a readable, pretty-printed way.
-
-    *form_fields* is the dict passed as `files=` to requests.post — file tuples
-    are summarized (name/mime/size) rather than dumping raw bytes.
-    """
-    print(f'\n{"─"*50}')
-    print(f'[{tag}] POST {url}')
-    print(f'[{tag}] Form fields:')
-    display = {}
-    for key, value in form_fields.items():
-        if key == 'apiKey':
-            display[key] = '<redacted>'
-            continue
-        # requests-style tuple: (filename, fh_or_bytes, mime) or (None, value)
-        if isinstance(value, tuple):
-            if len(value) >= 3 and value[0] is not None:
-                filename, fh, mime = value[0], value[1], value[2]
-                try:
-                    pos = fh.tell()
-                    fh.seek(0, 2)
-                    size = fh.tell()
-                    fh.seek(pos)
-                except Exception:
-                    size = '?'
-                display[key] = f'<file: {filename}, {mime}, {size} bytes>'
-            else:
-                val = value[1] if len(value) > 1 else value[0]
-                if isinstance(val, str) and len(val) > 500:
-                    display[key] = val[:500] + f'… ({len(val)} chars)'
-                else:
-                    display[key] = val
-        else:
-            display[key] = value
-    print(json.dumps(display, indent=2, ensure_ascii=False))
-    print(f'{"─"*50}')
-
-
-def _log_response(status, text, tag='VERBOSE'):
-    """Print the API response, pretty-printed as JSON when possible."""
-    print(f'[{tag}] HTTP {status}  ({len(text)} bytes)')
-    try:
-        parsed = json.loads(text)
-        print(f'[{tag}] Response (pretty-printed):')
-        print(json.dumps(parsed, indent=2, ensure_ascii=False))
-    except (json.JSONDecodeError, TypeError):
-        print(f'[{tag}] Response body (raw):\n{text}')
-    print(f'{"─"*50}\n')
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -145,19 +109,20 @@ def load_env_file(env_path):
 def get_config(base_dir):
     env_values = load_env_file(os.path.join(base_dir, ".env"))
     return {
-        "url": os.environ.get("VLLM_API_URL") or env_values.get("VLLM_API_URL") or "https://aigateway.aied.hku.hk/api/generate",
-        "model": os.environ.get("VLLM_MODEL") or env_values.get("VLLM_MODEL") or "OpenGVLab/InternVL3_5-38B",
-        "api_key": os.environ.get("VLLM_APIKEY") or env_values.get("VLLM_APIKEY") or "",
-        "provider": os.environ.get("VLLM_PROVIDER") or env_values.get("VLLM_PROVIDER") or "ett-vllm",
-        "ollama_provider": os.environ.get("OLLAMA_PROVIDER") or env_values.get("OLLAMA_PROVIDER") or "ollama",
-        "ollama_model": "gpt-oss:20b",
-        "ollama_extract_model": "gpt-oss:120b",
-        "ollama_api_key": os.environ.get("OLLAMA_APIKEY") or env_values.get("OLLAMA_APIKEY") or "",
+        "url": os.environ.get("AIGATEWAY_URL") or env_values.get("AIGATEWAY_URL") or "https://gentle.aied.hku.hk/v1/system/generate",
+        "system_token": os.environ.get("AIGATEWAY_SYSTEM_TOKEN") or env_values.get("AIGATEWAY_SYSTEM_TOKEN") or "",
+        "text_extraction_system_token": (
+            os.environ.get("AIGATEWAY_TEXT_EXTRACTION_SYSTEM_TOKEN")
+            or env_values.get("AIGATEWAY_TEXT_EXTRACTION_SYSTEM_TOKEN")
+            or os.environ.get("AIGATEWAY_SYSTEM_TOKEN")
+            or env_values.get("AIGATEWAY_SYSTEM_TOKEN")
+            or ""
+        ),
     }
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
-#  ETT image-to-text request
+#  Image-to-text extraction
 # ═══════════════════════════════════════════════════════════════════════════════
 
 def crop_image_to_bytes(file_path, top=140, bottom=600):
@@ -174,83 +139,213 @@ def crop_image_to_bytes(file_path, top=140, bottom=600):
     return buf
 
 
-def send_ett_request(url, api_key, model, file_path, prompt, provider="ett-vllm", image_bytes=None):
-    """Send a single image + prompt to the AI gateway.
-
-    If *image_bytes* is given (BytesIO), it is sent as the file payload instead
-    of reading *file_path* from disk.
-    """
-    if image_bytes is not None:
-        file_payload = (Path(file_path).name, image_bytes, 'image/png')
-    else:
-        mime_type, _ = mimetypes.guess_type(str(file_path))
-        if mime_type is None:
-            mime_type = "application/octet-stream"
-        file_payload = (Path(file_path).name, open(file_path, "rb"), mime_type)
-
-    form_fields = {
-        "provider": (None, provider),
-        "apiKey": (None, api_key),
-        "model": (None, model),
-        "prompt": (None, prompt),
-        "responseFormat": (None, "json"),
-        "files": file_payload,
+def _call_text_generation(config, messages):
+    """Call the AI Gateway's text-generation function."""
+    payload = {
+        "system-token": config["system_token"],
+        "function-key": "text-generation",
+        "messages": messages,
+        "stream": True,
     }
 
     if VERBOSE:
-        _log_request(url, form_fields)
+        display_payload = {**payload, "system-token": "<redacted>"}
+        print(f"\n[Gateway] POST {config['url']}  function=text-generation")
+        print(json.dumps(display_payload, indent=2, ensure_ascii=False))
 
-    try:
-        resp = requests.post(
-            url,
-            files=form_fields,
-            headers={"Accept": "application/json"},
-            timeout=120,
-        )
-        if VERBOSE:
-            _log_response(resp.status_code, resp.text)
-        if resp.status_code != 200:
-            return {"error": True, "status": resp.status_code, "body": resp.text[:500]}
-        return resp.json()
-    except requests.Timeout:
-        return {"error": True, "reason": "timeout after 120s"}
-    except requests.ConnectionError as err:
-        return {"error": True, "reason": str(err)}
-    except requests.RequestException as err:
-        return {"error": True, "reason": str(err)}
+    for attempt in range(4):
+        try:
+            response = requests.post(
+                config["url"],
+                json=payload,
+                headers={"Accept": "text/event-stream"},
+                timeout=300,
+            )
+            response.raise_for_status()
+            raw_response = response.content.decode("utf-8")
+            if VERBOSE:
+                print(f"[Gateway] HTTP {response.status_code}  ({len(raw_response)} bytes)")
+                print(f"[Gateway] Response preview:\n{raw_response[:2000]}")
+            return raw_response
+        except requests.RequestException as error:
+            status = error.response.status_code if isinstance(error, requests.HTTPError) and error.response else None
+            if attempt == 3 or (status is not None and status not in (502, 503, 504)):
+                raise
+            delay = min(2 ** attempt, 10)
+            print(f"  [Gateway] text-generation request failed ({error}); retrying in {delay}s")
+            time.sleep(delay)
+
+    raise RuntimeError("Gateway request failed for function text-generation")
 
 
-def extract_text_from_ett_result(result):
-    """Extract text from ETT gateway response."""
-    if not isinstance(result, dict) or result.get("error"):
+def _gateway_text(value):
+    """Extract text from common Gateway and OpenAI response shapes."""
+    if isinstance(value, str):
+        return value
+    if isinstance(value, list):
+        return "".join(_gateway_text(item) for item in value)
+    if not isinstance(value, dict):
         return ""
 
-    text = result.get("response", "") or result.get("text", "") or result.get("output", "") or ""
-    master = result.get("masterSummary", "")
-    if isinstance(master, str) and master.strip():
-        text = master
-    elif isinstance(master, dict):
-        text = master.get("text", "") or master.get("summary", "") or text
+    files = value.get("files")
+    if isinstance(files, list):
+        file_texts = [
+            text.strip()
+            for item in files if isinstance(item, dict)
+            for text in [item.get("text") or item.get("response") or item.get("output")]
+            if isinstance(text, str) and text.strip()
+        ]
+        if file_texts:
+            return "\n\n".join(file_texts)
 
-    if not text:
-        parts = []
-        for file_info in result.get("files", []) or []:
-            file_text = file_info.get("text", "") or file_info.get("response", "") or file_info.get("output", "") or ""
-            if isinstance(file_text, str) and file_text.strip():
-                parts.append(file_text.strip())
-        text = "\n\n".join(parts)
+    master_summary = value.get("masterSummary")
+    if master_summary:
+        if isinstance(master_summary, dict):
+            master_summary = master_summary.get("text") or master_summary.get("summary")
+        text = _gateway_text(master_summary)
+        if text:
+            return text
 
-    generation = result.get("generation", "")
-    if not text and isinstance(generation, str) and generation.strip():
-        text = generation
-    elif not text and isinstance(generation, dict):
-        text = generation.get("text", "") or generation.get("response", "") or ""
+    for key in ("response", "full_response", "text", "output"):
+        text = _gateway_text(value.get(key))
+        if text:
+            return text
 
-    return text.strip() if isinstance(text, str) else ""
+    choices = value.get("choices")
+    if isinstance(choices, list):
+        for choice in choices:
+            if isinstance(choice, dict):
+                text = _gateway_text(choice.get("delta") or choice.get("message") or choice.get("content"))
+                if text:
+                    return text
+
+    candidates = value.get("candidates")
+    if isinstance(candidates, list):
+        for candidate in candidates:
+            if isinstance(candidate, dict):
+                text = _gateway_text(candidate.get("content"))
+                if text:
+                    return text
+
+    if value.get("type") == "text" and isinstance(value.get("text"), str):
+        return value["text"]
+    text = _gateway_text(
+        value.get("content") or value.get("parts") or value.get("generation") or value.get("delta")
+    )
+    if text:
+        return text
+    if "title" in value or value and all(isinstance(item, str) for item in value.values()):
+        return json.dumps(value, ensure_ascii=False)
+    return ""
+
+
+def extract_text_from_gateway_result(raw_text):
+    """Extract generated or transcribed text from a JSON or SSE Gateway response."""
+    try:
+        parsed = json.loads(raw_text)
+    except (json.JSONDecodeError, TypeError):
+        parsed = None
+
+    if isinstance(parsed, dict):
+        if parsed.get("error") and (
+            parsed.get("success") is False
+            or not any(parsed.get(key) for key in ("response", "text", "output"))
+        ):
+            return "", str(parsed["error"])
+        text = _gateway_text(parsed)
+        if text:
+            return text.strip(), None
+    elif isinstance(parsed, str):
+        return parsed.strip(), None
+    elif isinstance(parsed, list):
+        text = _gateway_text(parsed)
+        if text:
+            return text.strip(), None
+
+    chunks = []
+    saw_sse_data = False
+    for line in raw_text.splitlines():
+        line = line.strip()
+        if not line.startswith("data:"):
+            continue
+        saw_sse_data = True
+        data = line[5:].strip()
+        if not data or data == "[DONE]":
+            continue
+        try:
+            chunk = json.loads(data)
+        except json.JSONDecodeError:
+            chunks.append(data)
+            continue
+        if isinstance(chunk, dict) and chunk.get("success") is False and chunk.get("error"):
+            return "", str(chunk["error"])
+        chunks.append(_gateway_text(chunk))
+
+    if saw_sse_data:
+        text = "".join(chunks).strip()
+        return text, None if text else "Gateway returned an empty stream"
+    if parsed is not None:
+        return raw_text.strip(), None
+    return raw_text.strip(), None
+
+
+def _parse_generation_json(raw_text):
+    """Parse a JSON object from generated text, including fenced or wrapped output."""
+    text = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw_text.strip(), flags=re.IGNORECASE)
+    try:
+        parsed = json.loads(text)
+        return parsed if isinstance(parsed, dict) else None
+    except json.JSONDecodeError:
+        match = re.search(r"\{[\s\S]*\}", text)
+        if not match:
+            return None
+        try:
+            parsed = json.loads(match.group(0))
+            return parsed if isinstance(parsed, dict) else None
+        except json.JSONDecodeError:
+            return None
+
+
+def extract_section_page_text(config, file_path):
+    """Transcribe the cropped section page through the shared Gateway library."""
+    image = crop_image_to_bytes(file_path, top=140, bottom=600).getvalue()
+    image_data = base64.b64encode(image).decode("ascii")
+    helper_path = Path(__file__).with_name("add-section-names-gateway.mjs")
+    request = {
+        "systemToken": config["text_extraction_system_token"],
+        "gatewayUrl": config["url"],
+        "files": [{
+            "name": f"{Path(file_path).stem}.png",
+            "mime_type": "image/png",
+            "data_url": f"data:image/png;base64,{image_data}",
+        }],
+    }
+    try:
+        response = subprocess.run(
+            ["node", str(helper_path)],
+            input=json.dumps(request),
+            capture_output=True,
+            check=False,
+            text=True,
+            timeout=330,
+        )
+    except subprocess.TimeoutExpired as error:
+        raise RuntimeError("AI Gateway text-extraction timed out") from error
+    if response.returncode != 0:
+        detail = response.stderr.strip() or f"Node helper exited with status {response.returncode}"
+        raise RuntimeError(detail)
+    try:
+        result = json.loads(response.stdout)
+    except json.JSONDecodeError as error:
+        raise RuntimeError("AI Gateway helper returned invalid JSON") from error
+    text = result.get("text")
+    if not isinstance(text, str):
+        raise RuntimeError("AI Gateway helper response did not contain text")
+    return "" if text.strip() == "NO_TEXT" else text
 
 
 def extract_title_from_text(config, raw_text, section):
-    """Use gpt-oss:120b via ollama to extract the section title from ETT raw text."""
+    """Use the Gateway's text-generation function to extract a section title."""
     if not raw_text:
         return ""
 
@@ -263,73 +358,30 @@ def extract_title_from_text(config, raw_text, section):
         f"Extracted text:\n{raw_text}"
     )
 
-    form_fields = {
-        "provider": (None, config["ollama_provider"]),
-        "apiKey": (None, config["ollama_api_key"]),
-        "model": (None, config["ollama_extract_model"]),
-        "prompt": (None, prompt),
-        "responseFormat": (None, "json"),
-    }
-
-    if VERBOSE:
-        _log_request(config["url"], form_fields, tag='EXTRACT')
-
     try:
-        resp = requests.post(
-            config["url"],
-            files=form_fields,
-            headers={"Accept": "application/json"},
-            timeout=120,
-        )
-        if VERBOSE:
-            _log_response(resp.status_code, resp.text, tag='EXTRACT')
-        if resp.status_code != 200:
-            print(f"[extract] HTTP {resp.status_code}", end=" ")
+        raw = _call_text_generation(config, [{"role": "user", "content": prompt}])
+        text, warning = extract_text_from_gateway_result(raw)
+        if warning:
+            print(f"[generation] {warning}", end=" ")
             return ""
-
-        data = resp.json()
-        text = data.get("response", "") or data.get("text", "") or data.get("output", "") or ""
-        if not text:
-            generation = data.get("generation", "")
-            if isinstance(generation, str):
-                text = generation
-            elif isinstance(generation, dict):
-                text = generation.get("text", "") or generation.get("response", "") or ""
-        if not text:
-            master = data.get("masterSummary", "")
-            if isinstance(master, str):
-                text = master
-            elif isinstance(master, dict):
-                text = master.get("text", "") or master.get("summary", "") or ""
-
-        # Try to parse the title from JSON response
-        try:
-            parsed = json.loads(text)
-            if isinstance(parsed, dict) and "title" in parsed:
-                return parsed["title"].strip()
-        except (json.JSONDecodeError, TypeError):
-            pass
-
-        # Fallback: return the text as-is
-        return text.strip() if isinstance(text, str) else ""
-
-    except requests.Timeout:
-        print("[extract] timeout", end=" ")
-        return ""
+        parsed = _parse_generation_json(text)
+        if parsed and isinstance(parsed.get("title"), str):
+            return parsed["title"].strip()
+        return text.strip()
     except requests.RequestException as err:
-        print(f"[extract] {err}", end=" ")
+        print(f"[generation] request failed: {err}", end=" ")
+        return ""
+    except RuntimeError as err:
+        print(f"[generation] request failed: {err}", end=" ")
         return ""
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
-#  Translation via ollama provider
+#  Translation via AI Gateway
 # ═══════════════════════════════════════════════════════════════════════════════
 
 def translate_to_chinese(config, english_names):
-    """Translate a dict of {section: english_name} to Chinese using gpt-oss:120b.
-
-    Returns dict of {section: chinese_name}.
-    """
+    """Translate section names with the Gateway's text-generation function."""
     if not english_names:
         return {}
 
@@ -343,62 +395,23 @@ def translate_to_chinese(config, english_names):
     )
 
     try:
-        form_fields = {
-            "provider": (None, config["ollama_provider"]),
-            "apiKey": (None, config["ollama_api_key"]),
-            "model": (None, config["ollama_extract_model"]),
-            "prompt": (None, prompt),
-            "responseFormat": (None, "json"),
-        }
-        if VERBOSE:
-            _log_request(config["url"], form_fields)
-
-        resp = requests.post(
-            config["url"],
-            files=form_fields,
-            headers={"Accept": "application/json"},
-            timeout=120,
-        )
-        if VERBOSE:
-            _log_response(resp.status_code, resp.text)
-        if resp.status_code != 200:
-            print(f"  [warn] Translation request failed: HTTP {resp.status_code}")
+        raw = _call_text_generation(config, [{"role": "user", "content": prompt}])
+        text, warning = extract_text_from_gateway_result(raw)
+        if warning:
+            print(f"  [warn] Translation request failed: {warning}")
             return {}
-
-        raw = resp.text
-        # Try to parse as JSON first
-        try:
-            data = json.loads(raw)
-            text = data.get("response", "") or data.get("text", "") or data.get("output", "") or ""
-            if not text:
-                generation = data.get("generation", "")
-                if isinstance(generation, str):
-                    text = generation
-                elif isinstance(generation, dict):
-                    text = generation.get("text", "") or generation.get("response", "") or ""
-            if not text:
-                master = data.get("masterSummary", "")
-                if isinstance(master, str):
-                    text = master
-                elif isinstance(master, dict):
-                    text = master.get("text", "") or master.get("summary", "") or ""
-        except (json.JSONDecodeError, TypeError):
-            text = raw
-
-        # Try to parse the inner text as a JSON object of translations
-        translations = {}
-        try:
-            parsed = json.loads(text)
-            if isinstance(parsed, dict):
-                for sec, zh_name in parsed.items():
-                    if isinstance(zh_name, str) and zh_name.strip():
-                        translations[sec] = zh_name.strip()
-                if translations:
-                    return translations
-        except (json.JSONDecodeError, TypeError):
-            pass
+        parsed = _parse_generation_json(text)
+        if parsed:
+            translations = {
+                str(section): name.strip()
+                for section, name in parsed.items()
+                if isinstance(name, str) and name.strip()
+            }
+            if translations:
+                return translations
 
         # Fallback: parse "section: Chinese name" per line
+        translations = {}
         for line in text.strip().splitlines():
             line = line.strip()
             if not line:
@@ -413,10 +426,10 @@ def translate_to_chinese(config, english_names):
 
         return translations
 
-    except requests.Timeout:
-        print("  [warn] Translation request timed out")
-        return {}
     except requests.RequestException as err:
+        print(f"  [warn] Translation request failed: {err}")
+        return {}
+    except RuntimeError as err:
         print(f"  [warn] Translation request failed: {err}")
         return {}
 
@@ -446,24 +459,28 @@ def _section_sort_key(value):
 
 def _find_first_section_page_image(data_dir, section):
     """Find the first English page image for *section*."""
-    pages_dir = os.path.join(data_dir, "en", "contents", "pages")
-    if not os.path.isdir(pages_dir):
-        return None
-
     section_text = str(section).strip()
     normalized_section = _normalize_section_id(section_text)
     image_pattern = re.compile(r"^(.+)-(\d+)\.(png|jpg|jpeg|webp)$", re.IGNORECASE)
     candidates = []
 
-    for fname in os.listdir(pages_dir):
-        match = image_pattern.match(fname)
-        if not match:
+    for contents_dir in ("contents", "contents.tn"):
+        pages_dir = os.path.join(data_dir, "en", contents_dir, "pages")
+        if not os.path.isdir(pages_dir):
             continue
-        file_section, page_num = match.group(1), int(match.group(2))
-        if page_num != 1:
-            continue
-        if file_section == section_text or _normalize_section_id(file_section) == normalized_section:
-            candidates.append(os.path.join(pages_dir, fname))
+
+        for fname in os.listdir(pages_dir):
+            match = image_pattern.match(fname)
+            if not match:
+                continue
+            file_section, page_num = match.group(1), int(match.group(2))
+            if page_num != 1:
+                continue
+            if file_section == section_text or _normalize_section_id(file_section) == normalized_section:
+                candidates.append(os.path.join(pages_dir, fname))
+
+        if candidates:
+            break
 
     if not candidates:
         return None
@@ -473,7 +490,7 @@ def _find_first_section_page_image(data_dir, section):
 
 
 def _clean_extracted_section_title(raw_text, section):
-    """Normalize an ETT response to one plain English section title."""
+    """Normalize extracted text to one plain English section title."""
     if not raw_text:
         return ""
 
@@ -556,14 +573,15 @@ def add_section_names(data_dir, base_dir, section_filter=None):
     normalized_filter = _normalize_section_id(section_filter) if section_filter is not None else None
 
     config = get_config(base_dir)
-    if not config["api_key"]:
-        print("  [error] VLLM_APIKEY not configured; cannot extract section names")
+    if not config["text_extraction_system_token"]:
+        print("  [error] AIGATEWAY_TEXT_EXTRACTION_SYSTEM_TOKEN not configured; cannot extract section names")
+        sys.exit(1)
+    if not config["system_token"]:
+        print("  [error] AIGATEWAY_SYSTEM_TOKEN not configured; cannot generate section names")
         sys.exit(1)
 
     print(f"  Gateway: {config['url']}")
-    print(f"  ETT Provider: {config['provider']}  |  Model: {config['model']}")
-    print(f"  Extraction/Translation Provider: {config['ollama_provider']}  |  Model: {config['ollama_extract_model']}")
-    print(f"  API key: {config['api_key'][:8]}...{config['api_key'][-4:]} ({len(config['api_key'])} chars)")
+    print("  Functions: text-extraction, text-generation")
     print()
 
     extracted = {}
@@ -577,23 +595,6 @@ def add_section_names(data_dir, base_dir, section_filter=None):
         if normalized_filter is not None and _normalize_section_id(section) != normalized_filter:
             continue
 
-        # Strip leading zeros from numeric section numbers (e.g. "01" → "1")
-        section_display = section
-        try:
-            section_display = str(int(section))
-        except ValueError:
-            pass
-
-        prompt = (
-            "Extract the english title from this textbook page. "
-            "The section title has these characteristics: "
-            "1) it is in the largest font on the page, "
-            f"2) it appears on the right side of the large font-sized chapter/section number {section_display}, "
-            "3) This occupys one to two lines of text. "
-            "4) ignore the small text, footnotes, page numbers, and other text on the page. They are irrelevant. "
-            "Return the result as JSON with key \"title\". e.g. {\"title\": \"Number Systems\"}."
-        )
-
         image_path = _find_first_section_page_image(data_dir, section)
         if not image_path:
             missing.append(section)
@@ -602,36 +603,26 @@ def add_section_names(data_dir, base_dir, section_filter=None):
         rel_path = os.path.relpath(image_path, data_dir)
         print(f"  Section {section}: {rel_path} ...", end=" ", flush=True)
 
-        if VERBOSE:
-            print()
-            print(f"    [VERBOSE] Image path: {os.path.abspath(image_path)}")
-            print(f"    [VERBOSE] Extraction prompt: {prompt}")
-
-        # Crop the top portion of the page (title area) in memory before sending
-        cropped_bytes = crop_image_to_bytes(image_path, top=140, bottom=600)
-
-        result = send_ett_request(
-            config["url"], config["api_key"], config["model"],
-            image_path, prompt, provider=config["provider"],
-            image_bytes=cropped_bytes,
-        )
-
-        if isinstance(result, dict) and result.get("error"):
-            error_detail = result.get("body", "") or result.get("reason", "") or json.dumps(result)
-            print(f"ERROR ({str(error_detail)[:100]})")
+        try:
+            raw_text = extract_section_page_text(config, image_path)
+        except (requests.RequestException, RuntimeError) as error:
+            print(f"ERROR ({str(error)[:100]})")
             failed.append(section)
             continue
 
-        raw_text = extract_text_from_ett_result(result)
+        if not raw_text:
+            print("no text extracted")
+            failed.append(section)
+            continue
 
         if VERBOSE:
-            print(f"    [VERBOSE] Generation response text: {raw_text!r}")
+            print(f"    [VERBOSE] Text-extraction response: {raw_text!r}")
 
-        # Use gpt-oss:120b to extract the title from the raw OCR text
+        # Use text-generation to identify the title in the extracted text.
         title = extract_title_from_text(config, raw_text, section)
 
         if VERBOSE:
-            print(f"    [VERBOSE] gpt-oss:120b extracted title: {title!r}")
+            print(f"    [VERBOSE] text-generation title: {title!r}")
 
         # Fallback to regex-based cleaning if LLM extraction failed
         if not title:
@@ -721,7 +712,7 @@ def main():
     parser.add_argument(
         "-v", "--verbose",
         action="store_true",
-        help="Log the full request payload and response (pretty-printed JSON) for every API call",
+        help="Log sanitized Gateway request details and response previews",
     )
     args = parser.parse_args()
 

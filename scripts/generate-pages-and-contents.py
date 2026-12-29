@@ -1,9 +1,10 @@
 #!/var/www/html/pdf-reader/.venv/bin/python3
 """
-all-in-one.py
+generate-pages-and-contents.py
 
 Usage:
-    python3 scripts/all-in-one.py biology-oup/1a
+    python3 scripts/generate-pages-and-contents.py biology-oup/1a
+    python3 scripts/generate-pages-and-contents.py --past-papers --past-paper-subject bafs --skip-section-names
     python3 scripts/generate-pages-and-contents.py --split-other-learning-resources
 
     --split-other-learning-resources renders numbered question/answer PDFs and
@@ -2009,6 +2010,11 @@ def _process_past_papers(data_root, args, base_dir):
         (entry.name for entry in os.scandir(past_papers_root) if entry.is_dir()),
         key=_natural_id_sort_key,
     )
+    if args.past_paper_subject:
+        if args.past_paper_subject not in subjects:
+            print(f"ERROR: past-paper subject not found: {args.past_paper_subject}", file=sys.stderr)
+            sys.exit(1)
+        subjects = [args.past_paper_subject]
 
     for subject_idx, subject_id in enumerate(subjects):
         if subject_idx > 0:
@@ -2025,7 +2031,9 @@ def _process_past_papers(data_root, args, base_dir):
             print("\n" + "-" * 60)
             print("  by-topics")
             print("-" * 60)
-            if args.contents_json_only:
+            if subject_id == "bafs":
+                _process_bafs_by_topics(by_topics_dir, args)
+            elif args.contents_json_only:
                 _process_by_topics_contents_json_only(by_topics_dir, args, base_dir, subject_id)
             else:
                 _process_by_topics(by_topics_dir, args, base_dir, subject_id)
@@ -2040,8 +2048,54 @@ def _process_past_papers(data_root, args, base_dir):
                 _process_by_years_contents_json_only(by_years_dir, args, base_dir)
             else:
                 _process_by_years(by_years_dir, args, base_dir)
+                if subject_id == "bafs":
+                    _process_by_years_contents_json_only(by_years_dir, args, base_dir)
 
     print("\nDone.")
+
+
+def _process_bafs_by_topics(by_topics_dir, args):
+    """Split BAFS topic PDFs from pp1/ and pp2/ and write their shared catalog."""
+    entries = []
+    for paper in ("1", "2"):
+        paper_dir = os.path.join(by_topics_dir, f"pp{paper}")
+        if not os.path.isdir(paper_dir):
+            continue
+
+        pdf_names = sorted(
+            (name for name in os.listdir(paper_dir) if name.lower().endswith(".pdf")),
+            key=lambda name: _natural_id_sort_key(os.path.splitext(name)[0]),
+        )
+        for pdf_name in pdf_names:
+            topic = os.path.splitext(pdf_name)[0]
+            if not args.skip_pdfs:
+                pages_dir = os.path.join(paper_dir, "pages")
+                results = _split_pdf_to_pages(
+                    os.path.join(paper_dir, pdf_name),
+                    pages_dir,
+                    topic,
+                    dpi=args.dpi,
+                    fmt=args.format,
+                )
+                print(f"    pp{paper}/{pdf_name}: {len(results)} pages → {pages_dir}/")
+
+            entries.append({
+                "section": topic,
+                "paper": paper,
+                "lang": "en",
+                "page": _parse_numeric(topic),
+                "en": {"name": "", "resources": []},
+                "tc": {"name": "", "resources": []},
+            })
+
+    contents_path = os.path.join(by_topics_dir, "contents.json")
+    if args.force or not os.path.exists(contents_path):
+        contents = {"chapter": "by-topics", "contents": entries}
+        with open(contents_path, "w", encoding="utf-8") as f:
+            json.dump(contents, f, ensure_ascii=False, indent=4)
+        print(f"    Wrote {contents_path} ({len(entries)} topics)")
+    else:
+        print(f"    [skip] {contents_path} already exists (use --force to overwrite)")
 
 
 def _process_by_topics(by_topics_dir, args, base_dir, subject_id):
@@ -2444,7 +2498,7 @@ def _parse_numeric(value):
 
 def main():
     parser = argparse.ArgumentParser(
-        description="All-in-one: split PDFs, fill resources, fix URLs, extract section names, add elective names, and download MP3s"
+        description="Generate textbook and past-paper page images and contents catalogs"
     )
     parser.add_argument(
         "chapter_path",
@@ -2516,6 +2570,10 @@ def main():
         help="Process past-papers in data/past-papers/ instead of textbooks in data/",
     )
     parser.add_argument(
+        "--past-paper-subject",
+        help="With --past-papers, process only one subject directory, e.g. bafs",
+    )
+    parser.add_argument(
         "--split-other-learning-resources",
         action="store_true",
         help="Only split numbered question/answer PDFs and the four Misc PDFs in data/other-learning-resources into page images.",
@@ -2527,9 +2585,11 @@ def main():
     )
     args = parser.parse_args()
     if args.split_other_learning_resources and (
-        args.chapter_path or args.past_papers or args.contents_json_only or args.skip_pdfs
+        args.chapter_path or args.past_papers or args.past_paper_subject or args.contents_json_only or args.skip_pdfs
     ):
-        parser.error("--split-other-learning-resources cannot be combined with a chapter, --past-papers, --contents-json-only or --skip-pdfs")
+        parser.error("--split-other-learning-resources cannot be combined with a chapter, --past-papers, --past-paper-subject, --contents-json-only or --skip-pdfs")
+    if args.past_paper_subject and not args.past_papers:
+        parser.error("--past-paper-subject requires --past-papers")
     if args.dpi <= 0:
         parser.error("--dpi must be positive")
 

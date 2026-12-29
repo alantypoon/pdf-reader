@@ -99,6 +99,7 @@ function mapSubjectToPastPaperRoot(subjectId) {
   if (normalized === 'math-oup') return 'math';
   if (normalized === 'physics-oup') return 'physics';
   if (normalized === 'chemistry-aristo' || normalized === 'chemistry-winter' || normalized === 'chemistry-winter2') return 'chemistry';
+  if (normalized === 'bafs-a-nss' || normalized === 'bafs-b-nss') return 'bafs';
   return normalized;
 }
 
@@ -136,8 +137,11 @@ async function listAvailablePastPaperYearTypes(baseDir, year) {
         if (match) types.add(match[1]);
       }
     } catch {}
-    const preferredOrder = ['p1', 'p1a', 'p1b', 'p2', 'ans', 'per'];
-    return preferredOrder.filter((type) => types.has(type));
+    const preferredOrder = ['p1', 'p1a', 'p1b', 'p2', 'p2a', 'p2b', 'ans', 'per'];
+    return [
+      ...preferredOrder.filter((type) => types.has(type)),
+      ...[...types].filter((type) => !preferredOrder.includes(type)).sort(),
+    ];
   } catch {
     return [];
   }
@@ -608,7 +612,7 @@ app.get('/api/session-user', (request, response) => {
 app.get('/api/user-selects', requireValidUserId(true), asyncRoute(async (request, response) => {
   const userId = request.validatedUserId;
   if (!userSelects) {
-    response.json({ userId, lastSubjectId: '', selections: {} });
+    response.json({ userId, lastSubjectId: '', selections: {}, preferences: {} });
     return;
   }
   const doc = await userSelects.findOne({ userId });
@@ -616,6 +620,7 @@ app.get('/api/user-selects', requireValidUserId(true), asyncRoute(async (request
     userId,
     lastSubjectId: typeof doc?.lastSubjectId === 'string' ? doc.lastSubjectId : '',
     selections: doc?.selections && typeof doc.selections === 'object' ? doc.selections : {},
+    preferences: doc?.preferences && typeof doc.preferences === 'object' ? doc.preferences : {},
     lastStudyAction: typeof doc?.lastStudyAction === 'string' ? doc.lastStudyAction : null,
     updatedAt: doc?.updatedAt || null,
   });
@@ -625,8 +630,9 @@ app.post('/api/user-selects', requireValidUserId(true), asyncRoute(async (reques
   const userId = request.validatedUserId;
   const body = request.body || {};
   const subjectId = String(body.subjectId || body.lastSubjectId || '').trim();
-  if (!subjectId) {
-    response.status(400).json({ error: 'subjectId is required' });
+  const hasPreferences = body.preferences && typeof body.preferences === 'object' && !Array.isArray(body.preferences);
+  if (!subjectId && !hasPreferences && !body.lastStudyAction) {
+    response.status(400).json({ error: 'subjectId or preferences is required' });
     return;
   }
   if (!userSelects) {
@@ -634,28 +640,55 @@ app.post('/api/user-selects', requireValidUserId(true), asyncRoute(async (reques
     return;
   }
   const now = hkNow();
-  const selection = {
-    bookId: body.bookId != null ? String(body.bookId) : '',
-    sectionId: body.sectionId != null ? Number(body.sectionId) : 1,
-    pageId: body.pageId != null ? Number(body.pageId) : 1,
-    physicsChapterId: body.physicsChapterId != null ? String(body.physicsChapterId) : '',
-    ...(body.pastPaperYear != null ? {
-      pastPaperYear: String(body.pastPaperYear),
-      pastPaperLanguage: body.pastPaperLanguage === 'tc' ? 'tc' : 'en',
-      pastPaperYearType: String(body.pastPaperYearType || 'p1'),
-    } : {}),
-  };
+  const updateFields = { updatedAt: now };
+
+  if (subjectId) {
+    const rawSection = body.sectionId;
+    let normalizedSection = 1;
+    if (rawSection != null && String(rawSection).trim() !== '') {
+      const asNum = Number(rawSection);
+      normalizedSection = Number.isFinite(asNum) ? asNum : String(rawSection).trim();
+    }
+    const rawPage = body.pageId;
+    const parsedPage = Number(rawPage);
+    const normalizedPage = Number.isFinite(parsedPage) && parsedPage > 0 ? parsedPage : 1;
+
+    const selection = {
+      bookId: body.bookId != null ? String(body.bookId) : '',
+      sectionId: normalizedSection,
+      pageId: normalizedPage,
+      physicsChapterId: body.physicsChapterId != null ? String(body.physicsChapterId) : '',
+      ...(body.pastPaperYear != null ? {
+        pastPaperYear: String(body.pastPaperYear),
+        pastPaperLanguage: body.pastPaperLanguage === 'tc' ? 'tc' : 'en',
+        pastPaperYearType: String(body.pastPaperYearType || 'p1'),
+      } : {}),
+      ...(body.pastPaperPaperType != null ? { pastPaperPaperType: String(body.pastPaperPaperType) } : {}),
+      ...(body.pastPaperTopicId != null ? { pastPaperTopicId: String(body.pastPaperTopicId) } : {}),
+      ...(typeof body.scrollFractionY === 'number' && Number.isFinite(body.scrollFractionY) ? { scrollFractionY: body.scrollFractionY } : {}),
+      ...(typeof body.scrollFractionX === 'number' && Number.isFinite(body.scrollFractionX) ? { scrollFractionX: body.scrollFractionX } : {}),
+    };
+    updateFields.lastSubjectId = String(body.lastSubjectId || subjectId);
+    for (const [key, value] of Object.entries(selection)) {
+      updateFields[`selections.${subjectId}.${key}`] = value;
+    }
+  }
+
+  if (body.lastStudyAction) {
+    updateFields.lastStudyAction = String(body.lastStudyAction);
+  }
+
+  if (hasPreferences) {
+    for (const [key, value] of Object.entries(body.preferences)) {
+      if (!key || key.includes('$') || key.includes('.')) continue;
+      updateFields[`preferences.${key}`] = value;
+    }
+  }
+
   await userSelects.updateOne(
     { userId },
     {
-      $set: {
-        lastSubjectId: String(body.lastSubjectId || subjectId),
-        ...Object.fromEntries(Object.entries(selection).map(([key, value]) => [
-          `selections.${subjectId}.${key}`, value,
-        ])),
-        ...(body.lastStudyAction ? { lastStudyAction: String(body.lastStudyAction) } : {}),
-        updatedAt: now,
-      },
+      $set: updateFields,
       $setOnInsert: {
         userId,
         createdAt: now,
@@ -987,8 +1020,13 @@ app.get('/api/past-papers/pages', asyncRoute(async (request, response) => {
     let pagesDir;
     let publicBaseUrl;
     if (paperDir) {
-      pagesDir = path.join(rootDir, paperDir, safeTopic, 'pages');
-      publicBaseUrl = `/pdf-reader/data/past-papers/${safeSubject}/by-topics/${safeLang}/${paperDir}/${safeTopic}/pages`;
+      if (safeSubject === 'bafs') {
+        pagesDir = path.join(PATH_PASTPAPERS, safeSubject, 'by-topics', `pp${safePaper}`, 'pages');
+        publicBaseUrl = `/pdf-reader/data/past-papers/${safeSubject}/by-topics/pp${safePaper}/pages`;
+      } else {
+        pagesDir = path.join(rootDir, paperDir, safeTopic, 'pages');
+        publicBaseUrl = `/pdf-reader/data/past-papers/${safeSubject}/by-topics/${safeLang}/${paperDir}/${safeTopic}/pages`;
+      }
     } else {
       // Flat layout: all topic pages live directly under by-topics/<lang>/pages.
       pagesDir = path.join(rootDir, 'pages');
@@ -996,7 +1034,9 @@ app.get('/api/past-papers/pages', asyncRoute(async (request, response) => {
     }
     try {
       let images = await listPastPaperPageImages(pagesDir, publicBaseUrl);
-      if (!paperDir && safeTopic) {
+      if (safeSubject === 'bafs' && safeTopic) {
+        images = images.filter((url) => url.split('/').at(-1)?.startsWith(`${safeTopic}-`));
+      } else if (!paperDir && safeTopic) {
         // Flat physics layout: file names start with section ID (topic).
         images = images.filter((url) => url.split('/').at(-1)?.startsWith(`${safeTopic}-`));
       }
@@ -1319,8 +1359,9 @@ app.get('/api/section-pdfs.zip', asyncRoute(async (request, response) => {
           let topicDir;
           let topicLabel;
           if (safePaper) {
-            // Paper layout: <subject>/by-topics/<lang>/paper-<n>/<topic>.pdf
-            topicDir = path.join(PATH_PASTPAPERS, ppSubject, 'by-topics', ppLang, `paper-${safePaper}`);
+            topicDir = ppSubject === 'bafs'
+              ? path.join(PATH_PASTPAPERS, ppSubject, 'by-topics', `pp${safePaper}`)
+              : path.join(PATH_PASTPAPERS, ppSubject, 'by-topics', ppLang, `paper-${safePaper}`);
             topicLabel = `pp-${ppSubject}-paper${safePaper}-${safeTopic}-${ppLang}`;
           } else {
             // Flat layout (e.g. physics): <subject>/by-topics/<lang>/<topic>.pdf

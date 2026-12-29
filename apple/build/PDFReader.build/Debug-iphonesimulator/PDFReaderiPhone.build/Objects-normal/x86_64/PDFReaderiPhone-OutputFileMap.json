@@ -1,0 +1,19 @@
+{
+  "" : {
+    "diagnostics" : "/var/www/html/pdf-reader/apple/build/PDFReader.build/Debug-iphonesimulator/PDFReaderiPhone.build/Objects-normal/x86_64/PDFReaderiPhone-primary.dia",
+    "emit-module-dependencies" : "/var/www/html/pdf-reader/apple/build/PDFReader.build/Debug-iphonesimulator/PDFReaderiPhone.build/Objects-normal/x86_64/PDFReaderiPhone-primary-emit-module.d",
+    "emit-module-diagnostics" : "/var/www/html/pdf-reader/apple/build/PDFReader.build/Debug-iphonesimulator/PDFReaderiPhone.build/Objects-normal/x86_64/PDFReaderiPhone-primary-emit-module.dia",
+    "pch" : "/var/www/html/pdf-reader/apple/build/PDFReader.build/Debug-iphonesimulator/PDFReaderiPhone.build/Objects-normal/x86_64/PDFReaderiPhone-primary-Bridging-header.pch",
+    "swift-dependencies" : "/var/www/html/pdf-reader/apple/build/PDFReader.build/Debug-iphonesimulator/PDFReaderiPhone.build/Objects-normal/x86_64/PDFReaderiPhone-primary.swiftdeps"
+  },
+  "/var/www/html/pdf-reader/apple/Sources/PDFReaderiPhone/PDFReaderiPhoneApp.swift" : {
+    "const-values" : "/var/www/html/pdf-reader/apple/build/PDFReader.build/Debug-iphonesimulator/PDFReaderiPhone.build/Objects-normal/x86_64/PDFReaderiPhoneApp.swiftconstvalues",
+    "dependencies" : "/var/www/html/pdf-reader/apple/build/PDFReader.build/Debug-iphonesimulator/PDFReaderiPhone.build/Objects-normal/x86_64/PDFReaderiPhoneApp.d",
+    "diagnostics" : "/var/www/html/pdf-reader/apple/build/PDFReader.build/Debug-iphonesimulator/PDFReaderiPhone.build/Objects-normal/x86_64/PDFReaderiPhoneApp.dia",
+    "index-unit-output-path" : "/PDFReader.build/Debug-iphonesimulator/PDFReaderiPhone.build/Objects-normal/x86_64/PDFReaderiPhoneApp.o",
+    "llvm-bc" : "/var/www/html/pdf-reader/apple/build/PDFReader.build/Debug-iphonesimulator/PDFReaderiPhone.build/Objects-normal/x86_64/PDFReaderiPhoneApp.bc",
+    "object" : "/var/www/html/pdf-reader/apple/build/PDFReader.build/Debug-iphonesimulator/PDFReaderiPhone.build/Objects-normal/x86_64/PDFReaderiPhoneApp.o",
+    "swift-dependencies" : "/var/www/html/pdf-reader/apple/build/PDFReader.build/Debug-iphonesimulator/PDFReaderiPhone.build/Objects-normal/x86_64/PDFReaderiPhoneApp.swiftdeps",
+    "swiftmodule" : "/var/www/html/pdf-reader/apple/build/PDFReader.build/Debug-iphonesimulator/PDFReaderiPhone.build/Objects-normal/x86_64/PDFReaderiPhoneApp~partial.swiftmodule"
+  }
+}

@@ -1,0 +1,4 @@
+Target dependency graph (2 targets)
+Target 'PDFReaderCore-product' in project 'PDFReaderApple'
+➜ Explicit dependency on target 'PDFReaderCore' in project 'PDFReaderApple'
+Target 'PDFReaderCore' in project 'PDFReaderApple' (no dependencies)

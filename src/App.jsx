@@ -450,6 +450,7 @@ const MATERIAL_PP_TOPICS = 'by-topics';
 const MATERIAL_PP_YEARS = 'by-years';
 
 const CHEMISTRY_SUBJECT_IDS = ['chemistry-aristo', 'chemistry-winter', 'chemistry-winter2'];
+const BAFS_SUBJECT_IDS = ['bafs-a-nss', 'bafs-b-nss'];
 
 const VIEW_EN_STUDENT = 'en-student';
 const VIEW_TC_STUDENT = 'tc-student';
@@ -626,6 +627,16 @@ function isPageFullyVisibleH(el) {
   return el.scrollWidth <= el.clientWidth + 1;
 }
 
+function getScrollTargetsForElement(stage, target, getBucketForElement) {
+  if (!target) return [];
+  if (target.closest?.('.pp-year-pane')) return [target];
+  if (!stage) return [target];
+  const bucket = getBucketForElement(target);
+  if (bucket !== 'textbook') return [target];
+  return [...stage.querySelectorAll('.pdf-scroll-pages, .pdf-single-page')]
+    .filter((element) => getBucketForElement(element) === 'textbook');
+}
+
 function getPageZoomAnchorElement(container, clientX, clientY) {
   if (!container || !Number.isFinite(clientX) || !Number.isFinite(clientY)) return null;
   const pages = [...container.querySelectorAll(PAGE_ZOOM_ANCHOR_SELECTOR)].filter((el) => el?.isConnected);
@@ -658,6 +669,8 @@ function getSubjectLabel(subjectId, selectedLanguage = 'en') {
   if (CHEMISTRY_SUBJECT_IDS.includes(normalized)) return showChinese ? '化學' : 'Chemistry';
   if (normalized === 'math-oup') return showChinese ? '數學' : 'Mathematics';
   if (normalized === 'physics-oup') return showChinese ? '物理' : 'Physics';
+  if (normalized === 'bafs-a-nss') return showChinese ? '會計' : 'Accounting';
+  if (normalized === 'bafs-b-nss') return showChinese ? '商業' : 'Business';
   return String(subjectId || '').trim();
 }
 
@@ -675,6 +688,8 @@ function getSubjectAbbreviation(subjectId, selectedLanguage = 'en') {
   else if (CHEMISTRY_SUBJECT_IDS.includes(normalized)) result = selectedLanguage === 'tc' ? '化學' : 'Chem';
   else if (normalized === 'math-oup') result = selectedLanguage === 'tc' ? '數學' : 'Math';
   else if (normalized === 'physics-oup') result = selectedLanguage === 'tc' ? '物理' : 'Phy';
+  else if (normalized === 'bafs-a-nss') result = selectedLanguage === 'tc' ? '會計' : 'Acct';
+  else if (normalized === 'bafs-b-nss') result = selectedLanguage === 'tc' ? '商業' : 'Biz';
   else result = getSubjectLabel(subjectId, selectedLanguage);
   // console.log('[subjectBtn] getSubjectAbbreviation', { subjectId, selectedLanguage, normalized, result });
   return result;
@@ -741,6 +756,8 @@ const SUBJECT_SHORT_NAMES = {
   'chemistry-winter2': 'Chemistry W2',
   'math-oup': 'Math',
   'physics-oup': 'Physics',
+  'bafs-a-nss': 'Accounting',
+  'bafs-b-nss': 'Business',
 };
 
 function parseCacheUrlSection(url) {
@@ -1211,7 +1228,7 @@ function App() {
   const initialSubjectRestoreRef = useRef('');
   const restoringUserSelectsRef = useRef(false);
   const [structure, setStructure] = useState([]);
-  const [dataBooks, setDataBooks] = useState(['math-oup', 'physics-oup', 'chemistry-aristo', 'chemistry-winter', 'chemistry-winter2', 'biology-oup']);
+  const [dataBooks, setDataBooks] = useState(['math-oup', 'physics-oup', 'chemistry-aristo', 'chemistry-winter', 'chemistry-winter2', 'biology-oup', 'bafs-a-nss', 'bafs-b-nss']);
   const [activeBookId, setActiveBookId] = useState('');
   const [bookAvailableLanguages, setBookAvailableLanguages] = useState(['en', 'tc']);
   // Which audiences have content per language for the current subject:
@@ -2528,7 +2545,7 @@ function App() {
         panes.push({ language: 'past-paper', role: 'student', sourceKey: 'past-paper:student', viewId: VIEW_PAST_PAPER });
       }
       if (materialMode === MATERIAL_PP_YEARS && selectedViews.includes(VIEW_PAST_PAPER)) {
-        const typeOrder = ['p1', 'p1a', 'p1b', 'p2', 'ans', 'per'];
+        const typeOrder = ['p1', 'p1a', 'p1b', 'p2', 'p2a', 'p2b', 'ans', 'per'];
         const sortedTypes = [...ppYearVisibleTypes].sort((a, b) => {
           const indexA = typeOrder.indexOf(a);
           const indexB = typeOrder.indexOf(b);
@@ -3469,8 +3486,7 @@ function App() {
     return Array.isArray(types) ? types : [];
   }, [materialMode, pastPaperCatalog, pastPaperYear]);
 
-  // Keep enabled paper types valid for the current year. Physics years before
-  // 2025 use p1a/p1b instead of p1.
+  // Keep enabled paper types valid for the current year when papers are split into parts.
   useEffect(() => {
     if (materialMode !== MATERIAL_PP_YEARS) return;
     if (!pastPaperYearAvailableTypes.length) return;
@@ -3796,7 +3812,7 @@ function App() {
   };
 
   const subjectToggleOptions = useMemo(() => {
-    const desiredOrder = ['math-oup', 'physics-oup', 'chemistry-aristo', 'biology-oup'];
+    const desiredOrder = ['math-oup', 'physics-oup', 'chemistry-aristo', 'biology-oup', 'bafs-a-nss', 'bafs-b-nss'];
     const existing = new Set((dataBooks || []).map((item) => String(item)));
     return desiredOrder
       .filter((id) => id === 'chemistry-aristo'
@@ -4569,20 +4585,11 @@ function App() {
       const dx = m.vx * dt;
       const dy = m.vy * dt;
 
-      // Scroll only containers in the same zoom bucket (keeps bilingual panes in sync
-      // but prevents cross-material scroll coupling, e.g. Textbook vs My Paper).
       const stage = stageRef.current;
-      if (stage) {
-        const bucket = getBucketForElement(m.target);
-        stage.querySelectorAll('.pdf-scroll-pages, .pdf-single-page').forEach((el) => {
-          if (getBucketForElement(el) !== bucket) return;
-          const hDx = isPageFullyVisibleH(el) ? 0 : dx;
-          myScrollBy(el, { left: hDx, top: dy, behavior: 'auto' });
-        });
-      } else {
-        const hDx = isPageFullyVisibleH(m.target) ? 0 : dx;
-        myScrollBy(m.target, { left: hDx, top: dy, behavior: 'auto' });
-      }
+      getScrollTargetsForElement(stage, m.target, getBucketForElement).forEach((el) => {
+        const hDx = isPageFullyVisibleH(el) ? 0 : dx;
+        myScrollBy(el, { left: hDx, top: dy, behavior: 'auto' });
+      });
 
       const frictionBase = isIOSDevice.current ? 0.975 : 0.95;
       const friction = Math.pow(frictionBase, dt / 16.67);
@@ -4618,7 +4625,7 @@ function App() {
       m.target = null;
       window.__momentumDragging = false;
     }
-  }, []);
+  }, [getBucketForElement]);
 
   const startMomentum = useCallback((vx, vy, target) => {
     if (!target) {
@@ -4820,17 +4827,19 @@ function App() {
         return;
       }
       e.preventDefault();
-      const hDx = isPageFullyVisibleH(scrollTarget) ? 0 : e.deltaX;
-      const beforeTop = scrollTarget.scrollTop;
-      const maxTop = Math.max(0, scrollTarget.scrollHeight - scrollTarget.clientHeight);
-      myScrollBy(scrollTarget, { left: hDx, top: e.deltaY, behavior: 'auto' });
-      if (isDebugScrollingMomentum()) {
-        console.log(`[wheel] → ${typeof scrollTarget.className === 'string' ? scrollTarget.className.split(' ').filter(Boolean).slice(0, 2).join('.') : ''}  deltaY=${e.deltaY}  scrollTop ${Math.round(beforeTop)}→${Math.round(scrollTarget.scrollTop)}  maxTop=${Math.round(maxTop)}  scrollH=${Math.round(scrollTarget.scrollHeight)}  clientH=${scrollTarget.clientHeight}  overflow=${getComputedStyle(scrollTarget).overflow}`);
-      }
+      getScrollTargetsForElement(stage, scrollTarget, getBucketForElement).forEach((el) => {
+        const hDx = isPageFullyVisibleH(el) ? 0 : e.deltaX;
+        const beforeTop = el.scrollTop;
+        const maxTop = Math.max(0, el.scrollHeight - el.clientHeight);
+        myScrollBy(el, { left: hDx, top: e.deltaY, behavior: 'auto' });
+        if (isDebugScrollingMomentum()) {
+          console.log(`[wheel] → ${typeof el.className === 'string' ? el.className.split(' ').filter(Boolean).slice(0, 2).join('.') : ''}  deltaY=${e.deltaY}  scrollTop ${Math.round(beforeTop)}→${Math.round(el.scrollTop)}  maxTop=${Math.round(maxTop)}  scrollH=${Math.round(el.scrollHeight)}  clientH=${el.clientHeight}  overflow=${getComputedStyle(el).overflow}`);
+        }
+      });
     };
     stage.addEventListener('wheel', onWheel, { passive: false });
     return () => stage.removeEventListener('wheel', onWheel);
-  }, [getScrollTargetForGesture, cancelMomentum, tool]);
+  }, [getBucketForElement, getScrollTargetForGesture, cancelMomentum, tool]);
 
   // In scrolling/pagination mode: touch + mouse drag with momentum.
   useEffect(() => {
@@ -4987,29 +4996,16 @@ function App() {
       accumulatedDeltaX = 0;
       accumulatedDeltaY = 0;
       if (dx === 0 && dy === 0) return;
-      // Scroll only containers in the same zoom bucket as the touch target.
       const stage = stageRef.current;
-      if (stage) {
-        const bucket = getBucketForElement(touchScrollTarget);
-        stage.querySelectorAll('.pdf-scroll-pages, .pdf-single-page').forEach((el) => {
-          if (getBucketForElement(el) !== bucket) return;
-          const hDx = isPageFullyVisibleH(el) ? 0 : dx;
-          const beforeTop = el.scrollTop;
-          const maxTop = Math.max(0, el.scrollHeight - el.clientHeight);
-          myScrollBy(el, { left: hDx, top: dy, behavior: 'auto' });
-          if (isDebugScrollingMomentum()) {
-            console.log(`[momentum] applyScroll → ${el.className}  dy=${dy.toFixed(1)}  scrollTop ${Math.round(beforeTop)}→${Math.round(el.scrollTop)}  maxTop=${Math.round(maxTop)}  scrollH=${Math.round(el.scrollHeight)}  clientH=${el.clientHeight}  overflow=${getComputedStyle(el).overflow}`);
-          }
-        });
-      } else if (touchScrollTarget) {
-        const hDx = isPageFullyVisibleH(touchScrollTarget) ? 0 : dx;
-        const beforeTop = touchScrollTarget.scrollTop;
-        const maxTop = Math.max(0, touchScrollTarget.scrollHeight - touchScrollTarget.clientHeight);
-        myScrollBy(touchScrollTarget, { left: hDx, top: dy, behavior: 'auto' });
+      getScrollTargetsForElement(stage, touchScrollTarget, getBucketForElement).forEach((el) => {
+        const hDx = isPageFullyVisibleH(el) ? 0 : dx;
+        const beforeTop = el.scrollTop;
+        const maxTop = Math.max(0, el.scrollHeight - el.clientHeight);
+        myScrollBy(el, { left: hDx, top: dy, behavior: 'auto' });
         if (isDebugScrollingMomentum()) {
-          console.log(`[momentum] applyScroll(no-stage) → ${touchScrollTarget.className}  dy=${dy.toFixed(1)}  scrollTop ${Math.round(beforeTop)}→${Math.round(touchScrollTarget.scrollTop)}  maxTop=${Math.round(maxTop)}  scrollH=${Math.round(touchScrollTarget.scrollHeight)}  clientH=${touchScrollTarget.clientHeight}  overflow=${getComputedStyle(touchScrollTarget).overflow}`);
+          console.log(`[momentum] applyScroll → ${el.className}  dy=${dy.toFixed(1)}  scrollTop ${Math.round(beforeTop)}→${Math.round(el.scrollTop)}  maxTop=${Math.round(maxTop)}  scrollH=${Math.round(el.scrollHeight)}  clientH=${el.clientHeight}  overflow=${getComputedStyle(el).overflow}`);
         }
-      }
+      });
     };
 
     let touchDebugLastLog = 0;
@@ -5526,7 +5522,11 @@ function App() {
         pendingRaf = null;
       }
       if (accumulatedDeltaX !== 0 || accumulatedDeltaY !== 0) {
-        if (touchScrollTarget) myScrollBy(touchScrollTarget, { left: accumulatedDeltaX, top: accumulatedDeltaY, behavior: 'auto' });
+        const stage = stageRef.current;
+        getScrollTargetsForElement(stage, touchScrollTarget, getBucketForElement).forEach((el) => {
+          const hDx = isPageFullyVisibleH(el) ? 0 : accumulatedDeltaX;
+          myScrollBy(el, { left: hDx, top: accumulatedDeltaY, behavior: 'auto' });
+        });
         accumulatedDeltaX = 0;
         accumulatedDeltaY = 0;
       }
@@ -5661,7 +5661,15 @@ function App() {
       lastTouchScrollAtRef.current = Date.now();
 
       if (pendingRaf) { cancelAnimationFrame(pendingRaf); pendingRaf = null; }
-      if (accumulatedDeltaX !== 0 || accumulatedDeltaY !== 0) { if (touchScrollTarget) myScrollBy(touchScrollTarget, { left: accumulatedDeltaX, top: accumulatedDeltaY, behavior: 'auto' }); accumulatedDeltaX = 0; accumulatedDeltaY = 0; }
+      if (accumulatedDeltaX !== 0 || accumulatedDeltaY !== 0) {
+        const stage = stageRef.current;
+        getScrollTargetsForElement(stage, touchScrollTarget, getBucketForElement).forEach((el) => {
+          const hDx = isPageFullyVisibleH(el) ? 0 : accumulatedDeltaX;
+          myScrollBy(el, { left: hDx, top: accumulatedDeltaY, behavior: 'auto' });
+        });
+        accumulatedDeltaX = 0;
+        accumulatedDeltaY = 0;
+      }
 
       const iosB = isIOSDevice.current ? 1.5 : 1.0;
       const speed = Math.sqrt(velocityX * velocityX + velocityY * velocityY);
@@ -5729,7 +5737,7 @@ function App() {
       window.removeEventListener('mousemove', handleMouseMove);
       window.removeEventListener('mouseup', handleMouseUp);
     };
-  }, [displayMode, getScrollTargetForGesture, tool, cancelMomentum, startMomentum]);
+  }, [displayMode, getBucketForElement, getScrollTargetForGesture, tool, cancelMomentum, startMomentum]);
 
   // Re-trigger canvas redraw when thumbnail images finish loading
   useEffect(() => {
@@ -10797,8 +10805,11 @@ function App() {
                 className={`toggle-btn ${getSubjectGroupId(selectedBook) === item.id ? 'active' : ''}`}
                 onClick={() => handleSubjectChange(item.id)}
                 aria-pressed={getSubjectGroupId(selectedBook) === item.id}
+                aria-label={item.label}
+                title={item.label}
               >
-                {item.label}
+                <span className="subject-toggle-label-full">{item.label}</span>
+                <span className="subject-toggle-label-short">{getSubjectAbbreviation(item.id, uiLanguage)}</span>
               </button>
             ))}
           </div>
@@ -11050,18 +11061,28 @@ function App() {
                   {_('paperType')}
                 </span>
                 <div className="toggle-group">
-                  <button
-                    type="button"
-                    className={`toggle-btn ${pastPaperPaperType === 'paper-1' ? 'active' : ''}`}
-                    onClick={() => { setPastPaperPaperType('paper-1'); setPastPaperTopic(''); }}
-                    aria-pressed={pastPaperPaperType === 'paper-1'}
-                  >{_('paperType1')}</button>
-                  <button
-                    type="button"
-                    className={`toggle-btn ${pastPaperPaperType === 'paper-2' ? 'active' : ''}`}
-                    onClick={() => { setPastPaperPaperType('paper-2'); setPastPaperTopic(''); }}
-                    aria-pressed={pastPaperPaperType === 'paper-2'}
-                  >{_('paperType2')}</button>
+                  {pastPaperPaperTypes.map((paperType) => {
+                    const value = `paper-${paperType}`;
+                    const isBafs = BAFS_SUBJECT_IDS.includes(String(selectedBook).toLowerCase());
+                    const label = isBafs
+                      ? (uiLanguage === 'tc'
+                        ? `PP${paperType} · ${paperType === '1' ? '必修' : '選修'}`
+                        : `PP${paperType} · ${paperType === '1' ? 'Compulsory' : 'Elective'}`)
+                      : paperType === '1'
+                        ? _('paperType1')
+                        : paperType === '2'
+                          ? _('paperType2')
+                          : `Paper ${paperType}`;
+                    return (
+                      <button
+                        key={value}
+                        type="button"
+                        className={`toggle-btn ${pastPaperPaperType === value ? 'active' : ''}`}
+                        onClick={() => { setPastPaperPaperType(value); setPastPaperTopic(''); }}
+                        aria-pressed={pastPaperPaperType === value}
+                      >{label}</button>
+                    );
+                  })}
                 </div>
               </label>
             )}
@@ -11179,7 +11200,7 @@ function App() {
                 {_('paperType')}
               </span>
               <div className="toggle-group">
-                {(pastPaperYearAvailableTypes.length ? pastPaperYearAvailableTypes : ['p1', 'p2', 'ans', 'per']).map((type) => {
+                {pastPaperYearAvailableTypes.map((type) => {
                   const isActive = ppYearVisibleTypes.includes(type);
                   return (
                   <button

@@ -1,0 +1,4 @@
+module PDFReaderCore {
+header "PDFReaderCore-Swift.h"
+export *
+}

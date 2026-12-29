@@ -1,0 +1,29 @@
+{
+  "" : {
+    "diagnostics" : "/private/var/www/html/pdf-reader/apple/.build/out/Intermediates.noindex/PDFReaderApple.build/Debug/PDFReaderCoreTests-p.build/Objects-normal/arm64/PDFReaderCoreTests-primary.dia",
+    "emit-module-dependencies" : "/private/var/www/html/pdf-reader/apple/.build/out/Intermediates.noindex/PDFReaderApple.build/Debug/PDFReaderCoreTests-p.build/Objects-normal/arm64/PDFReaderCoreTests-primary-emit-module.d",
+    "emit-module-diagnostics" : "/private/var/www/html/pdf-reader/apple/.build/out/Intermediates.noindex/PDFReaderApple.build/Debug/PDFReaderCoreTests-p.build/Objects-normal/arm64/PDFReaderCoreTests-primary-emit-module.dia",
+    "pch" : "/private/var/www/html/pdf-reader/apple/.build/out/Intermediates.noindex/PDFReaderApple.build/Debug/PDFReaderCoreTests-p.build/Objects-normal/arm64/PDFReaderCoreTests-primary-Bridging-header.pch",
+    "swift-dependencies" : "/private/var/www/html/pdf-reader/apple/.build/out/Intermediates.noindex/PDFReaderApple.build/Debug/PDFReaderCoreTests-p.build/Objects-normal/arm64/PDFReaderCoreTests-primary.swiftdeps"
+  },
+  "/private/var/www/html/pdf-reader/apple/.build/out/Intermediates.noindex/PDFReaderApple.build/Debug/PDFReaderCoreTests-p.build/DerivedSources/test_entry_point.swift" : {
+    "const-values" : "/private/var/www/html/pdf-reader/apple/.build/out/Intermediates.noindex/PDFReaderApple.build/Debug/PDFReaderCoreTests-p.build/Objects-normal/arm64/test_entry_point.swiftconstvalues",
+    "dependencies" : "/private/var/www/html/pdf-reader/apple/.build/out/Intermediates.noindex/PDFReaderApple.build/Debug/PDFReaderCoreTests-p.build/Objects-normal/arm64/test_entry_point.d",
+    "diagnostics" : "/private/var/www/html/pdf-reader/apple/.build/out/Intermediates.noindex/PDFReaderApple.build/Debug/PDFReaderCoreTests-p.build/Objects-normal/arm64/test_entry_point.dia",
+    "index-unit-output-path" : "/PDFReaderApple.build/Debug/PDFReaderCoreTests-p.build/Objects-normal/arm64/test_entry_point.o",
+    "llvm-bc" : "/private/var/www/html/pdf-reader/apple/.build/out/Intermediates.noindex/PDFReaderApple.build/Debug/PDFReaderCoreTests-p.build/Objects-normal/arm64/test_entry_point.bc",
+    "object" : "/private/var/www/html/pdf-reader/apple/.build/out/Intermediates.noindex/PDFReaderApple.build/Debug/PDFReaderCoreTests-p.build/Objects-normal/arm64/test_entry_point.o",
+    "swift-dependencies" : "/private/var/www/html/pdf-reader/apple/.build/out/Intermediates.noindex/PDFReaderApple.build/Debug/PDFReaderCoreTests-p.build/Objects-normal/arm64/test_entry_point.swiftdeps",
+    "swiftmodule" : "/private/var/www/html/pdf-reader/apple/.build/out/Intermediates.noindex/PDFReaderApple.build/Debug/PDFReaderCoreTests-p.build/Objects-normal/arm64/test_entry_point~partial.swiftmodule"
+  },
+  "/private/var/www/html/pdf-reader/apple/Tests/PDFReaderCoreTests/PDFReaderCoreTests.swift" : {
+    "const-values" : "/private/var/www/html/pdf-reader/apple/.build/out/Intermediates.noindex/PDFReaderApple.build/Debug/PDFReaderCoreTests-p.build/Objects-normal/arm64/PDFReaderCoreTests.swiftconstvalues",
+    "dependencies" : "/private/var/www/html/pdf-reader/apple/.build/out/Intermediates.noindex/PDFReaderApple.build/Debug/PDFReaderCoreTests-p.build/Objects-normal/arm64/PDFReaderCoreTests.d",
+    "diagnostics" : "/private/var/www/html/pdf-reader/apple/.build/out/Intermediates.noindex/PDFReaderApple.build/Debug/PDFReaderCoreTests-p.build/Objects-normal/arm64/PDFReaderCoreTests.dia",
+    "index-unit-output-path" : "/PDFReaderApple.build/Debug/PDFReaderCoreTests-p.build/Objects-normal/arm64/PDFReaderCoreTests.o",
+    "llvm-bc" : "/private/var/www/html/pdf-reader/apple/.build/out/Intermediates.noindex/PDFReaderApple.build/Debug/PDFReaderCoreTests-p.build/Objects-normal/arm64/PDFReaderCoreTests.bc",
+    "object" : "/private/var/www/html/pdf-reader/apple/.build/out/Intermediates.noindex/PDFReaderApple.build/Debug/PDFReaderCoreTests-p.build/Objects-normal/arm64/PDFReaderCoreTests.o",
+    "swift-dependencies" : "/private/var/www/html/pdf-reader/apple/.build/out/Intermediates.noindex/PDFReaderApple.build/Debug/PDFReaderCoreTests-p.build/Objects-normal/arm64/PDFReaderCoreTests.swiftdeps",
+    "swiftmodule" : "/private/var/www/html/pdf-reader/apple/.build/out/Intermediates.noindex/PDFReaderApple.build/Debug/PDFReaderCoreTests-p.build/Objects-normal/arm64/PDFReaderCoreTests~partial.swiftmodule"
+  }
+}
