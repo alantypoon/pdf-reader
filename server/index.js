@@ -162,7 +162,14 @@ async function listPastPaperPageImages(pagesDir, publicBaseUrl) {
 async function listAnnotationRemarks(query) {
   const docs = await annotationsCollection.find(query).toArray();
   return docs
-    .flatMap((doc) => (Array.isArray(doc.remarks) ? doc.remarks : []))
+    .flatMap((doc) =>
+      (Array.isArray(doc.remarks) ? doc.remarks : []).map((remark) => ({
+        ...remark,
+        pageId: remark?.pageId ?? remark?.page ?? doc.pageId,
+        langId: remark?.langId ?? doc.langId,
+        role: remark?.role ?? doc.role,
+      }))
+    )
     .sort((left, right) => String(left?.createdAt || '').localeCompare(String(right?.createdAt || '')));
 }
 
@@ -1777,12 +1784,43 @@ app.post('/api/remarks/actions', requireValidUserId(true), asyncRoute(async (req
 
     console.log(`[remarks/actions] POST — user=${userId.slice(0,6)} subject=${identity.subjectId} book=${identity.bookId} §${identity.sectionId} actions=${actions.length}`);
 
-    // Group actions by (pageId, langId, role) for efficient MongoDB operations.
-    // addRemark actions are batched with $push { $each }.
-    // deleteRemark actions remove one remark by createdAt from each document.
+    // Execute actions sequentially in arrival order so [add, delete] removes the
+    // stroke and [delete, add] (e.g. moving/re-editing a text note) preserves it.
+    // Contiguous addRemark runs are batched per (pageId, langId, role) with $push { $each }.
+    let addUpsertsMatched = 0;
+    let deleteCount = 0;
 
-    const addGroups = new Map();  // key "pageId|langId|role" → [remarks]
-    const deleteActions = [];     // { pageId, langId, role, createdAt }
+    const flushAddGroups = async (addGroups) => {
+      if (addGroups.size === 0) return;
+      await Promise.all(
+        [...addGroups.values()].map((group) =>
+          annotationsCollection.updateOne(
+            {
+              ...identity,
+              pageId: group.pageId,
+              langId: group.langId,
+              role: group.role,
+            },
+            {
+              $push: { remarks: { $each: group.remarks } },
+              $set: { updatedAt: hkNow() },
+              $setOnInsert: {
+                ...identity,
+                pageId: group.pageId,
+                langId: group.langId,
+                role: group.role,
+                createdAt: hkNow(),
+              },
+            },
+            { upsert: true }
+          )
+        )
+      );
+      addUpsertsMatched += addGroups.size;
+      addGroups.clear();
+    };
+
+    const pendingAddGroups = new Map(); // key "pageId|langId|role" → [remarks]
 
     for (const action of actions) {
       if (action.type === 'addRemark') {
@@ -1791,74 +1829,62 @@ app.post('/api/remarks/actions', requireValidUserId(true), asyncRoute(async (req
         const langId = normalizeAnnotationLangId(p.langId);
         const role = normalizeAnnotationRole(p.role);
         const key = `${pageId}|${langId}|${role}`;
-        if (!addGroups.has(key)) {
-          addGroups.set(key, { pageId, langId, role, remarks: [] });
+        if (!pendingAddGroups.has(key)) {
+          pendingAddGroups.set(key, { pageId, langId, role, remarks: [] });
         }
-        addGroups.get(key).remarks.push({ ...p, langId, role });
+        pendingAddGroups.get(key).remarks.push({ ...p, langId, role });
       } else if (action.type === 'deleteRemark') {
+        await flushAddGroups(pendingAddGroups);
         const p = action.payload || {};
-        deleteActions.push({
-          pageId: Number(p.pageId),
+        const del = {
+          pageId: Number(p.pageId ?? p.page),
           langId: normalizeAnnotationLangId(p.langId),
           role: normalizeAnnotationRole(p.role),
           createdAt: String(p.createdAt),
-        });
+        };
+        const numericCreatedAt = Number(del.createdAt);
+        const createdAtFilter =
+          del.createdAt !== '' && Number.isFinite(numericCreatedAt) && String(numericCreatedAt) === del.createdAt
+            ? { $in: [del.createdAt, numericCreatedAt] }
+            : del.createdAt;
+        const docIdentity = {
+          ...identity,
+          pageId: del.pageId,
+          langId: del.langId,
+          role: del.role,
+        };
+        const pullRes = Number.isFinite(del.pageId)
+          ? await annotationsCollection.updateOne(
+              docIdentity,
+              {
+                $pull: { remarks: { createdAt: createdAtFilter } },
+                $set: { updatedAt: hkNow() },
+              },
+            )
+          : { modifiedCount: 0 };
+        if (!pullRes.modifiedCount) {
+          await annotationsCollection.updateMany(
+            { ...identity, 'remarks.createdAt': createdAtFilter },
+            {
+              $pull: { remarks: { createdAt: createdAtFilter } },
+              $set: { updatedAt: hkNow() },
+            },
+          );
+        }
+        deleteCount += 1;
       }
     }
 
-    // Execute all add operations ($push with $each)
-    const addPromises = [...addGroups.values()].map((group) =>
-      annotationsCollection.updateOne(
-        {
-          ...identity,
-          pageId: group.pageId,
-          langId: group.langId,
-          role: group.role,
-        },
-        {
-          $push: { remarks: { $each: group.remarks } },
-          $set: { updatedAt: hkNow() },
-          $setOnInsert: {
-            ...identity,
-            pageId: group.pageId,
-            langId: group.langId,
-            role: group.role,
-            createdAt: hkNow(),
-          },
-        },
-        { upsert: true }
-      )
-    );
+    await flushAddGroups(pendingAddGroups);
 
-    // Execute all delete operations (remove individual remarks by createdAt).
-    // Use $pull for atomic removal — avoids race conditions where concurrent
-    // read-then-write deletes to the same document cause lost updates
-    // (one delete overwrites another's write, resurrecting erased strokes).
-    const deletePromises = deleteActions.map(async (del) => {
-      const docIdentity = {
+    if (deleteCount > 0) {
+      // Clean up any empty annotation documents in this scope
+      await annotationsCollection.deleteMany({
         ...identity,
-        pageId: del.pageId,
-        langId: del.langId,
-        role: del.role,
-      };
-      await annotationsCollection.updateOne(
-        docIdentity,
-        {
-          $pull: { remarks: { createdAt: del.createdAt } },
-          $set: { updatedAt: hkNow() },
-        },
-      );
-      // If the document is now empty (no remarks left), clean it up
-      const doc = await annotationsCollection.findOne(docIdentity);
-      if (doc && (!Array.isArray(doc.remarks) || doc.remarks.length === 0)) {
-        await annotationsCollection.deleteOne(docIdentity);
-      }
-      return 1;
-    });
+        $or: [{ remarks: { $size: 0 } }, { remarks: { $exists: false } }],
+      });
+    }
 
-    const results = await Promise.all([...addPromises, ...deletePromises]);
-    const addUpsertsMatched = addPromises.length;
-    const deleteCount = deletePromises.length;
     console.log(`[remarks/actions] POST result — ${addUpsertsMatched} add group(s), ${deleteCount} delete(s)`);
 
     // Return all remarks so the client can confirm optimistic entries

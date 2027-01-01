@@ -118,6 +118,9 @@ final class IPadNativePageHostView: UIView, UIScrollViewDelegate, UIGestureRecog
     private var pinchAnchor: PinchAnchor?
     private var pinchStartZoom: Double = 1
     private var pinchActive = false
+    private var pinchBaseDocSize: CGSize = .zero
+    private var pinchContentPoint: CGPoint = .zero
+    private var pinchLastZoom: Double = 1
 
     private struct PinchAnchor {
         var viewport: CGPoint
@@ -148,21 +151,12 @@ final class IPadNativePageHostView: UIView, UIScrollViewDelegate, UIGestureRecog
         pinchRecognizer.addTarget(self, action: #selector(handlePinch(_:)))
         pinchRecognizer.delegate = self
         pinchRecognizer.cancelsTouchesInView = false
-        addGestureRecognizer(pinchRecognizer)
+        scrollView.addGestureRecognizer(pinchRecognizer)
         scrollView.pinchGestureRecognizer?.isEnabled = false
     }
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        attachPinchRecognizer()
-    }
-
-    private func attachPinchRecognizer() {
-        let host: UIView = window ?? self
-        if pinchRecognizer.view !== host {
-            pinchRecognizer.view?.removeGestureRecognizer(pinchRecognizer)
-            host.addGestureRecognizer(pinchRecognizer)
-        }
     }
 
     @available(*, unavailable)
@@ -175,11 +169,14 @@ final class IPadNativePageHostView: UIView, UIScrollViewDelegate, UIGestureRecog
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        if pinchActive {
+            return
+        }
         let sizeChanged = scrollView.frame.size != bounds.size
         scrollView.frame = bounds
         refreshDocumentSize()
         recycleAndPlaceTiles(force: sizeChanged)
-        if pinchActive || pinchAnchor != nil {
+        if pinchAnchor != nil {
             restorePinchAnchor()
         } else if viewKind.isTextbookPane, !hasAppliedInitialSync, scrollView.bounds.height > 10, let store {
             hasAppliedInitialSync = true
@@ -195,7 +192,6 @@ final class IPadNativePageHostView: UIView, UIScrollViewDelegate, UIGestureRecog
     }
 
     func unregisterSync() {
-        pinchRecognizer.view?.removeGestureRecognizer(pinchRecognizer)
         store?.scrollSync.unregister(pane: viewKind)
         store?.endLivePageScroll()
         loadTasks.values.forEach { $0.cancel() }
@@ -498,12 +494,13 @@ final class IPadNativePageHostView: UIView, UIScrollViewDelegate, UIGestureRecog
 
     @objc private func handlePinch(_ gesture: UIPinchGestureRecognizer) {
         guard let store else { return }
-        let location = gesture.location(in: self)
-        guard bounds.insetBy(dx: -8, dy: -8).contains(location) || pinchActive else { return }
         switch gesture.state {
         case .began:
             pinchActive = true
             pinchStartZoom = store.currentZoom
+            pinchLastZoom = pinchStartZoom
+            pinchBaseDocSize = documentView.bounds.size
+            pinchContentPoint = gesture.location(in: documentView)
             pinchAnchor = makePinchAnchor(from: gesture)
             scrollView.panGestureRecognizer.isEnabled = false
             store.beginLivePageScroll()
@@ -511,17 +508,40 @@ final class IPadNativePageHostView: UIView, UIScrollViewDelegate, UIGestureRecog
                 tile.canvas.cancelActiveAnnotation()
             }
         case .changed:
-            pinchAnchor = makePinchAnchor(from: gesture)
             let next = min(5.0, max(0.1, pinchStartZoom * Double(gesture.scale)))
-            if abs(next - store.currentZoom) > 0.0005 {
-                store.applyPinchZoom(next)
-            }
+            pinchLastZoom = next
+            let visualScale = CGFloat(next / max(0.05, pinchStartZoom))
+            documentView.transform = CGAffineTransform(scaleX: visualScale, y: visualScale)
+            documentView.frame.origin = .zero
+            let scaledW = max(scrollView.bounds.width, pinchBaseDocSize.width * visualScale)
+            let scaledH = max(scrollView.bounds.height, pinchBaseDocSize.height * visualScale)
+            isApplyingSync = true
+            scrollView.contentSize = CGSize(width: scaledW, height: scaledH)
+            let viewportPoint = gesture.location(in: self)
+            let maxX = max(0, scaledW - scrollView.bounds.width)
+            let maxY = max(0, scaledH - scrollView.bounds.height)
+            let offsetX = min(maxX, max(0, pinchContentPoint.x * visualScale - viewportPoint.x))
+            let offsetY = min(maxY, max(0, pinchContentPoint.y * visualScale - viewportPoint.y))
+            scrollView.setContentOffset(CGPoint(x: offsetX, y: offsetY), animated: false)
+            isApplyingSync = false
         case .ended, .cancelled, .failed:
+            let finalZoom = min(5.0, max(0.1, pinchLastZoom))
             pinchActive = false
+            documentView.transform = .identity
+            documentView.frame.origin = .zero
+            pinchAnchor = makePinchAnchor(
+                viewport: gesture.location(in: self),
+                content: pinchContentPoint
+            )
             scrollView.panGestureRecognizer.isEnabled = true
             applyToolGestures()
-            restorePinchAnchor()
-            pinchAnchor = nil
+            if abs(finalZoom - store.currentZoom) > 0.0005 {
+                store.applyPinchZoom(finalZoom)
+            } else {
+                refreshDocumentSize()
+                restorePinchAnchor()
+                pinchAnchor = nil
+            }
             store.endLivePageScroll()
             publishVisibleScroll()
         default:

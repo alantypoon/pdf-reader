@@ -333,4 +333,103 @@ final class PDFReaderCoreTests: XCTestCase {
         XCTAssertEqual(snap.displayMode, "scrolling")
         XCTAssertEqual(snap.selectedViews, ["en-teacher", "tc-teacher"])
     }
+
+    func testAnnotationQueueCoalescesUnsentAddWhenDeleted() async {
+        let transport = MockAnnotationTransport(initialRemarks: [])
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let queue = AnnotationQueue(apiClient: transport, directory: tmp)
+        let stroke = AnnotationRemark(createdAt: "stroke-1", tool: "pen", langId: "en", role: "student", pageId: "1")
+
+        await queue.enqueue(userId: "u1", subjectId: "math", bookId: "1a", sectionId: "1", type: "addRemark", remark: stroke)
+        await queue.enqueue(userId: "u1", subjectId: "math", bookId: "1a", sectionId: "1", type: "deleteRemark", remark: stroke)
+        await queue.flush()
+
+        let batches = await transport.postedActionTypes
+        XCTAssertEqual(batches, [["deleteRemark"]])
+        let remaining = await queue.pendingCount
+        XCTAssertEqual(remaining, 0)
+    }
+
+    func testAnnotationQueueSeparatesAddAndDeleteBatches() async {
+        let existing = AnnotationRemark(createdAt: "old-1", tool: "pen", langId: "en", role: "student", pageId: "1")
+        let transport = MockAnnotationTransport(initialRemarks: [existing])
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let queue = AnnotationQueue(apiClient: transport, directory: tmp)
+        let fresh = AnnotationRemark(createdAt: "new-2", tool: "pen", langId: "en", role: "student", pageId: "1")
+
+        await queue.enqueue(userId: "u1", subjectId: "math", bookId: "1a", sectionId: "1", type: "addRemark", remark: fresh)
+        await queue.enqueue(userId: "u1", subjectId: "math", bookId: "1a", sectionId: "1", type: "deleteRemark", remark: existing)
+        await queue.flush()
+
+        let batches = await transport.postedActionTypes
+        XCTAssertEqual(batches, [["addRemark"], ["deleteRemark"]])
+        let dbIds = await transport.storedRemarkIds
+        XCTAssertEqual(dbIds, ["new-2"])
+    }
+
+    func testAnnotationQueueFallbackDeletesSurvivingRemark() async {
+        let legacy = AnnotationRemark(createdAt: "1767306600123", tool: "pen", langId: "tc", role: "teacher", pageId: "2")
+        let transport = MockAnnotationTransport(initialRemarks: [legacy], ignorePostDeletes: true)
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let queue = AnnotationQueue(apiClient: transport, directory: tmp)
+
+        await queue.enqueue(userId: "u1", subjectId: "math", bookId: "1a", sectionId: "1", type: "deleteRemark", remark: legacy)
+        await queue.flush()
+
+        let fallbackCalls = await transport.fallbackDeleteCount
+        XCTAssertGreaterThanOrEqual(fallbackCalls, 1)
+        let dbIds = await transport.storedRemarkIds
+        XCTAssertEqual(dbIds, [])
+        let remaining = await queue.pendingCount
+        XCTAssertEqual(remaining, 0)
+    }
+}
+
+private actor MockAnnotationTransport: AnnotationQueueTransport {
+    private var remarks: [AnnotationRemark]
+    private let ignorePostDeletes: Bool
+    private(set) var postedActionTypes: [[String]] = []
+    private(set) var fallbackDeleteCount = 0
+
+    init(initialRemarks: [AnnotationRemark], ignorePostDeletes: Bool = false) {
+        self.remarks = initialRemarks
+        self.ignorePostDeletes = ignorePostDeletes
+    }
+
+    var storedRemarkIds: [String] {
+        remarks.map(\.id)
+    }
+
+    func postRemarkActions(
+        userId: String,
+        subjectId: String,
+        bookId: String,
+        sectionId: String,
+        actions: [AnnotationActionPayload]
+    ) async throws -> RemarksResponse {
+        postedActionTypes.append(actions.map(\.type))
+        for action in actions {
+            if action.type == "addRemark" {
+                remarks.append(action.payload)
+            } else if action.type == "deleteRemark", !ignorePostDeletes {
+                remarks.removeAll { $0.id == action.payload.id }
+            }
+        }
+        return RemarksResponse(remarks: remarks)
+    }
+
+    func deleteSingleRemark(
+        userId: String,
+        subjectId: String,
+        bookId: String,
+        sectionId: String,
+        pageId: String?,
+        langId: String?,
+        role: String?,
+        createdAt: String
+    ) async throws -> RemarksResponse {
+        fallbackDeleteCount += 1
+        remarks.removeAll { $0.id == createdAt }
+        return RemarksResponse(remarks: remarks)
+    }
 }

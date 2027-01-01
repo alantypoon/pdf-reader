@@ -408,6 +408,30 @@ public actor APIClient {
         try await sendVoid(req)
     }
 
+    public func deleteSingleRemark(
+        userId: String,
+        subjectId: String,
+        bookId: String,
+        sectionId: String,
+        pageId: String? = nil,
+        langId: String? = nil,
+        role: String? = nil,
+        createdAt: String
+    ) async throws -> RemarksResponse {
+        var query = [
+            URLQueryItem(name: "userId", value: userId),
+            URLQueryItem(name: "subjectId", value: subjectId),
+            URLQueryItem(name: "bookId", value: bookId),
+            URLQueryItem(name: "sectionId", value: sectionId),
+            URLQueryItem(name: "createdAt", value: createdAt)
+        ]
+        if let pageId, !pageId.isEmpty { query.append(URLQueryItem(name: "pageId", value: pageId)) }
+        if let langId, !langId.isEmpty { query.append(URLQueryItem(name: "langId", value: langId)) }
+        if let role, !role.isEmpty { query.append(URLQueryItem(name: "role", value: role)) }
+        let req = try makeRequest(path: "api/remarks", query: query, method: "DELETE")
+        return try await send(req, as: RemarksResponse.self)
+    }
+
     public func fetchRedoActions(userId: String, subjectId: String, bookId: String, sectionId: String, pageId: String) async throws -> [RedoPayload] {
         let query = [
             URLQueryItem(name: "userId", value: userId),

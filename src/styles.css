@@ -1074,8 +1074,27 @@ button, input, select {
 .sidebar-label-actions {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   flex-shrink: 0;
+}
+
+.collapsed-scope-actions {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+}
+
+.action-btn-spinner {
+  width: 13px;
+  height: 13px;
+  border: 2px solid currentColor;
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: action-btn-spin 700ms linear infinite;
+}
+
+@keyframes action-btn-spin {
+  to { transform: rotate(360deg); }
 }
 
 .section-action-btn {
@@ -1355,6 +1374,12 @@ button, input, select {
   padding: 10px;
   border-radius: 10px;
   background: #f4f7fa;
+  border: 1px solid transparent;
+}
+
+.cache-mgr-range-card.highlighted {
+  background: rgba(31, 77, 108, 0.08);
+  border-color: rgba(31, 77, 108, 0.22);
 }
 
 .cache-mgr-range-title {
@@ -1447,6 +1472,29 @@ button, input, select {
   max-width: 440px;
 }
 
+.download-confirm-header {
+  align-items: flex-start;
+}
+
+.download-confirm-title-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.download-confirm-icon {
+  width: 26px;
+  height: 26px;
+  fill: #1f4d6c;
+  flex-shrink: 0;
+}
+
+.download-confirm-subtitle {
+  margin: 2px 0 0;
+  font-size: 0.78rem;
+  color: #5d7184;
+}
+
 .download-confirm-body {
   padding: 16px 20px 8px;
 }
@@ -1473,6 +1521,11 @@ button, input, select {
 
 .download-confirm-warning { margin-bottom: 0; }
 
+.download-confirm-btn {
+  width: auto;
+  padding: 6px 16px;
+}
+
 .cache-mgr-header {
   display: flex;
   align-items: center;
@@ -1482,10 +1535,20 @@ button, input, select {
 }
 
 .cache-mgr-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   font-size: 1.05rem;
   font-weight: 700;
   color: #12324a;
   margin: 0;
+}
+
+.cache-mgr-title-icon {
+  width: 20px;
+  height: 20px;
+  fill: #1f4d6c;
+  flex-shrink: 0;
 }
 
 .cache-mgr-close {
@@ -1513,73 +1576,69 @@ button, input, select {
 }
 
 .cache-mgr-summary {
-  padding: 10px 20px;
-  font-size: 0.82rem;
+  font-size: 0.78rem;
+  font-weight: 700;
   color: #5d7184;
-  background: #f6f9fc;
-  border-bottom: 1px solid #e3ecf3;
+  padding: 2px 2px 0;
 }
 
-.cache-mgr-table-wrap {
-  overflow-y: auto;
-  flex: none;
-  min-height: 120px;
-  max-height: 220px;
+.cache-mgr-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
-.cache-mgr-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 0.82rem;
+.cache-mgr-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #f4f7fa;
 }
 
-.cache-mgr-table th {
-  position: sticky;
-  top: 0;
-  background: #f6f9fc;
-  padding: 8px 12px;
-  text-align: left;
-  font-weight: 600;
-  color: #5d7184;
-  border-bottom: 1px solid #e3ecf3;
-  white-space: nowrap;
+.cache-mgr-item-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
 }
 
-.cache-mgr-table td {
-  padding: 8px 12px;
-  border-bottom: 1px solid #f0f4f8;
+.cache-mgr-item-name {
+  font-size: 0.8rem;
+  font-weight: 700;
   color: #12324a;
-}
-
-.cache-mgr-table tbody tr:hover { background: #f6f9fc; }
-
-.cache-mgr-path {
-  max-width: 300px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-family: ui-monospace, 'SF Mono', 'Cascadia Mono', monospace;
-  font-size: 0.78rem;
 }
 
-.cache-mgr-table th.cache-mgr-num,
-.cache-mgr-table td.cache-mgr-num { text-align: right; white-space: nowrap; }
-
-.cache-mgr-table th.cache-mgr-actions-cell,
-.cache-mgr-table td.cache-mgr-actions-cell { text-align: center; white-space: nowrap; }
+.cache-mgr-item-meta {
+  font-size: 0.73rem;
+  color: #5d7184;
+}
 
 .cache-mgr-del-btn {
   width: 28px;
   height: 28px;
+  flex-shrink: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   border: 1px solid #e3ecf3;
   border-radius: 8px;
   background: white;
+  color: #a33b3b;
   cursor: pointer;
-  font-size: 0.85rem;
   transition: background 120ms ease, border-color 120ms ease;
+}
+
+.cache-mgr-del-btn svg {
+  width: 15px;
+  height: 15px;
+  fill: currentColor;
 }
 
 .cache-mgr-del-btn:hover:not(:disabled) {
@@ -1639,15 +1698,15 @@ button, input, select {
 :root.dark .cache-mgr-dialog { background: #1a2530; box-shadow: 0 12px 48px rgba(0, 0, 0, 0.55); }
 :root.dark .cache-mgr-header { border-color: #2b3a49; }
 :root.dark .cache-mgr-title { color: #d8e6f2; }
+:root.dark .cache-mgr-title-icon { fill: #5aa3d0; }
 :root.dark .cache-mgr-close { color: #93a7b8; }
 :root.dark .cache-mgr-close:hover { background: #2b3a49; color: #d8e6f2; }
 :root.dark .cache-mgr-loading, :root.dark .cache-mgr-empty { color: #93a7b8; }
-:root.dark .cache-mgr-summary { background: #1f2d3a; border-color: #2b3a49; color: #93a7b8; }
-:root.dark .cache-mgr-table th { background: #1f2d3a; color: #93a7b8; border-color: #2b3a49; }
-:root.dark .cache-mgr-table td { border-color: #243140; color: #d8e6f2; }
-:root.dark .cache-mgr-table tbody tr:hover { background: #243140; }
-:root.dark .cache-mgr-path { color: #b0c4d8; }
-:root.dark .cache-mgr-del-btn { background: #23303d; border-color: #3b4c5c; }
+:root.dark .cache-mgr-summary { color: #93a7b8; }
+:root.dark .cache-mgr-item { background: #1f2d3a; }
+:root.dark .cache-mgr-item-name { color: #d8e6f2; }
+:root.dark .cache-mgr-item-meta { color: #93a7b8; }
+:root.dark .cache-mgr-del-btn { background: #23303d; border-color: #3b4c5c; color: #f0b4b4; }
 :root.dark .cache-mgr-del-btn:hover:not(:disabled) { background: #3a2020; border-color: #8a4a4a; }
 :root.dark .cache-mgr-footer { border-color: #2b3a49; }
 :root.dark .cache-mgr-add-btn { background: #23303d; border-color: #3b4c5c; color: #cfe0ee; }
@@ -1656,6 +1715,12 @@ button, input, select {
 :root.dark .cache-mgr-close-btn:hover { background: #2e4052; }
 :root.dark .cache-mgr-range-card,
 :root.dark .download-confirm-card { background: #1f2d3a; }
+:root.dark .cache-mgr-range-card.highlighted {
+  background: rgba(90, 163, 208, 0.14);
+  border-color: rgba(90, 163, 208, 0.35);
+}
+:root.dark .download-confirm-icon { fill: #5aa3d0; }
+:root.dark .download-confirm-subtitle { color: #93a7b8; }
 :root.dark .cache-mgr-range-title,
 :root.dark .cache-mgr-progress-row { color: #cfe0ee; }
 :root.dark .cache-mgr-range-row label,

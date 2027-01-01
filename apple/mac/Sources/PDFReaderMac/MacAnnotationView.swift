@@ -32,7 +32,12 @@ final class MacAnnotationView: NSView {
         self.pageId = pageId
         self.annotationLangId = langId
         self.annotationRole = role
-        let pageRemarks = remarks.filter { ($0.pageId ?? store.selectedPageId) == pageId }
+        let pageRemarks = remarks.filter { remark in
+            let matchesPage = (remark.pageId ?? store.selectedPageId) == pageId
+            let matchesLang = (remark.langId == nil || remark.langId?.isEmpty == true || remark.langId == langId)
+            let matchesRole = (remark.role == nil || remark.role?.isEmpty == true || remark.role == role)
+            return matchesPage && matchesLang && matchesRole
+        }
         if pageRemarks != self.remarks {
             self.remarks = pageRemarks
             needsDisplay = true
@@ -186,11 +191,12 @@ final class MacAnnotationView: NSView {
             langId: annotationLangId,
             role: annotationRole,
             pageId: pageId,
-            sectionId: store.currentSection?.fileKey ?? store.selectedSectionId,
+            sectionId: store.currentSection?.fileKey ?? "1",
             bookId: store.selectedBookId,
             subjectId: store.subjectId
         )
         remarks.append(remark)
+        store.addRemarkLocally(remark)
         Task { await store.addRemark(remark) }
     }
 
@@ -207,7 +213,18 @@ final class MacAnnotationView: NSView {
         }
         for match in matches {
             remarks.removeAll { $0.id == match.id }
-            Task { await store.deleteRemark(match) }
+            store.removeRemarkLocally(match)
+            let fallbackPage = pageId
+            let fallbackLang = annotationLangId
+            let fallbackRole = annotationRole
+            Task {
+                await store.deleteRemark(
+                    match,
+                    fallbackPageId: fallbackPage,
+                    fallbackLangId: fallbackLang,
+                    fallbackRole: fallbackRole
+                )
+            }
         }
         if !matches.isEmpty { needsDisplay = true }
     }
@@ -253,11 +270,12 @@ final class MacAnnotationView: NSView {
             langId: annotationLangId,
             role: annotationRole,
             pageId: pageId,
-            sectionId: store.currentSection?.fileKey ?? store.selectedSectionId,
+            sectionId: store.currentSection?.fileKey ?? "1",
             bookId: store.selectedBookId,
             subjectId: store.subjectId
         )
         remarks.append(remark)
+        store.addRemarkLocally(remark)
         Task { await store.addRemark(remark) }
     }
 

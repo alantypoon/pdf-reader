@@ -876,6 +876,7 @@ function textbookViewRequest(viewId) {
  */
 function CacheManagerModal({
   open,
+  initialScope = 'subject',
   onClose,
   language,
   structure,
@@ -940,10 +941,15 @@ function CacheManagerModal({
     const first = chapters[0]?.id || '';
     const last = chapters[chapters.length - 1]?.id || '';
     const currentBook = chapters.some((chapter) => chapter.id === selectedChapter) ? selectedChapter : first;
-    setBookFromId(first);
-    setBookToId(last);
-    const fromChapter = chapters.find((chapter) => chapter.id === first);
-    const toChapter = chapters.find((chapter) => chapter.id === last);
+    const openedForSubject = initialScope === 'subject';
+    const openedForBook = initialScope === 'book';
+    setBookFromId(openedForSubject ? first : currentBook);
+    setBookToId(openedForSubject ? last : currentBook);
+
+    const fromBookId = openedForSubject ? first : currentBook;
+    const toBookId = openedForSubject ? last : currentBook;
+    const fromChapter = chapters.find((chapter) => chapter.id === fromBookId);
+    const toChapter = chapters.find((chapter) => chapter.id === toBookId);
     const fromOptions = cacheSectionOptionsForChapter(fromChapter, displayLang);
     const toOptions = cacheSectionOptionsForChapter(toChapter, displayLang);
     const currentChapter = chapters.find((chapter) => chapter.id === currentBook);
@@ -951,16 +957,15 @@ function CacheManagerModal({
     const currentKey = currentOptions.some((option) => option.fileKey === String(selectedFile))
       ? String(selectedFile)
       : (currentOptions[0]?.fileKey || '');
-    setSectionFromValue(first && (fromOptions[0]?.fileKey || '') ? `${first}::${fromOptions[0].fileKey}` : '');
-    setSectionToValue(last && (toOptions[toOptions.length - 1]?.fileKey || '') ? `${last}::${toOptions[toOptions.length - 1].fileKey}` : '');
-    if (currentBook && currentKey) {
-      // Keep the current section available as the default when the subject has only one book.
-      if (chapters.length === 1) {
-        setSectionFromValue(`${currentBook}::${currentKey}`);
-        setSectionToValue(`${currentBook}::${currentKey}`);
-      }
+
+    if (openedForSubject || openedForBook) {
+      setSectionFromValue(fromBookId && (fromOptions[0]?.fileKey || '') ? `${fromBookId}::${fromOptions[0].fileKey}` : '');
+      setSectionToValue(toBookId && (toOptions[toOptions.length - 1]?.fileKey || '') ? `${toBookId}::${toOptions[toOptions.length - 1].fileKey}` : '');
+    } else {
+      setSectionFromValue(currentBook && currentKey ? `${currentBook}::${currentKey}` : '');
+      setSectionToValue(currentBook && currentKey ? `${currentBook}::${currentKey}` : '');
     }
-  }, [open, load, chapters, selectedChapter, selectedFile, displayLang]);
+  }, [open, initialScope, load, chapters, selectedChapter, selectedFile, displayLang]);
 
   const prevBusyRef = useRef(false);
   useEffect(() => {
@@ -1001,7 +1006,12 @@ function CacheManagerModal({
     <div className="cache-mgr-overlay" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }} role="dialog" aria-modal="true" aria-label={_('cacheManagerTitle')}>
       <div className="cache-mgr-dialog">
         <div className="cache-mgr-header">
-          <h2 className="cache-mgr-title">{_('cacheManagerTitle')}</h2>
+          <h2 className="cache-mgr-title">
+            <svg viewBox="0 0 24 24" className="cache-mgr-title-icon" role="presentation" focusable="false">
+              <path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5v-3h3.56c.69 1.19 1.97 2 3.45 2s2.75-.81 3.45-2H19v3zm-4.45-5c-.55.92-1.48 1.5-2.55 1.5s-2-.58-2.55-1.5H5V5h14v9h-4.45zM11 7v3H8.5l3.5 3.5L15.5 10H13V7h-2z" />
+            </svg>
+            {_('cacheManagerTitle')}
+          </h2>
           <button type="button" className="cache-mgr-close" onClick={onClose} aria-label={_('close') || 'Close'}>✕</button>
         </div>
 
@@ -1016,7 +1026,7 @@ function CacheManagerModal({
             <span className="cache-mgr-scope-sub">{subjectLabel}</span>
           </button>
 
-          <div className="cache-mgr-range-card">
+          <div className={`cache-mgr-range-card${initialScope === 'book' ? ' highlighted' : ''}`}>
             <div className="cache-mgr-range-title">{_('cacheBooksRange')}</div>
             <div className="cache-mgr-range-row">
               <label>{_('cacheFrom')}</label>
@@ -1044,7 +1054,7 @@ function CacheManagerModal({
             </button>
           </div>
 
-          <div className="cache-mgr-range-card">
+          <div className={`cache-mgr-range-card${initialScope === 'section' ? ' highlighted' : ''}`}>
             <div className="cache-mgr-range-title">{_('cacheSectionsRange')}</div>
             <div className="cache-mgr-range-row">
               <label>{_('cacheFrom')}</label>
@@ -1136,38 +1146,33 @@ function CacheManagerModal({
                   .replace('{pages}', String(totalPages))
                   .replace('{size}', formatBytes(totalSize))}
               </div>
-              <div className="cache-mgr-table-wrap">
-                <table className="cache-mgr-table">
-                  <thead>
-                    <tr>
-                      <th>{_('cacheManagerColSection')}</th>
-                      <th className="cache-mgr-num">{_('cacheManagerColPages')}</th>
-                      <th className="cache-mgr-num">{_('cacheManagerColSize')}</th>
-                      <th className="cache-mgr-actions-cell">{_('cacheManagerDelete')}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {entries.map(([group, data]) => (
-                      <tr key={group}>
-                        <td className="cache-mgr-path" title={group}>{group}</td>
-                        <td className="cache-mgr-num">{data.pages}</td>
-                        <td className="cache-mgr-num">{formatBytes(data.totalSize)}</td>
-                        <td className="cache-mgr-actions-cell">
-                          <button
-                            type="button"
-                            className="cache-mgr-del-btn"
-                            onClick={() => handleDelete(group, data.urls)}
-                            disabled={deleting === group || isBusy}
-                            title={_('cacheManagerDelete')}
-                            aria-label={`${_('cacheManagerDelete')}: ${group}`}
-                          >
-                            {deleting === group ? '…' : '🗑'}
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+              <div className="cache-mgr-list">
+                {entries.map(([group, data]) => (
+                  <div key={group} className="cache-mgr-item">
+                    <div className="cache-mgr-item-info">
+                      <span className="cache-mgr-item-name" title={group}>{group}</span>
+                      <span className="cache-mgr-item-meta">
+                        {`${data.pages} ${_('cacheManagerColPages').toLowerCase()} · ${formatBytes(data.totalSize)}`}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      className="cache-mgr-del-btn"
+                      onClick={() => handleDelete(group, data.urls)}
+                      disabled={deleting === group || isBusy}
+                      title={_('cacheManagerDelete')}
+                      aria-label={`${_('cacheManagerDelete')}: ${group}`}
+                    >
+                      {deleting === group ? (
+                        <span className="action-btn-spinner" aria-hidden="true" />
+                      ) : (
+                        <svg viewBox="0 0 24 24" role="presentation" focusable="false">
+                          <path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z" />
+                        </svg>
+                      )}
+                    </button>
+                  </div>
+                ))}
               </div>
             </>
           )}
@@ -1219,12 +1224,19 @@ function DownloadConfirmModal({
   return createPortal(
     <div className="cache-mgr-overlay" onClick={(e) => { if (e.target === e.currentTarget) onCancel(); }} role="dialog" aria-modal="true" aria-label={_('confirmDownloadTitle')}>
       <div className="cache-mgr-dialog download-confirm-dialog">
-        <div className="cache-mgr-header">
-          <h2 className="cache-mgr-title">{_('confirmDownloadTitle')}</h2>
+        <div className="cache-mgr-header download-confirm-header">
+          <div className="download-confirm-title-row">
+            <svg viewBox="0 0 24 24" className="download-confirm-icon" role="presentation" focusable="false">
+              <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 13.5-4.5-4.5 1.41-1.41L11 11.67V7h2v4.67l2.09-2.08L16.5 11 12 15.5z" />
+            </svg>
+            <div>
+              <h2 className="cache-mgr-title">{_('confirmDownloadTitle')}</h2>
+              <p className="download-confirm-subtitle">{scopeTitle}</p>
+            </div>
+          </div>
           <button type="button" className="cache-mgr-close" onClick={onCancel} aria-label={_('close') || 'Close'}>✕</button>
         </div>
         <div className="download-confirm-body">
-          <p className="download-confirm-meta">{scopeTitle}</p>
           <div className="download-confirm-card">
             <p className="download-confirm-target">{targetSummary}</p>
             {viewLabels?.length > 0 && (
@@ -1238,7 +1250,7 @@ function DownloadConfirmModal({
         </div>
         <div className="cache-mgr-footer">
           <button type="button" className="cache-mgr-close-btn" onClick={onCancel}>{_('cancel')}</button>
-          <button type="button" className="cache-mgr-range-btn" style={{ width: 'auto', padding: '6px 16px' }} onClick={onConfirm}>
+          <button type="button" className="cache-mgr-range-btn download-confirm-btn" onClick={onConfirm}>
             {_('confirmDownloadButton')}
           </button>
         </div>
@@ -1277,26 +1289,34 @@ function SectionActionButtons({
         title={downloadLabel}
         aria-label={downloadLabel}
       >
-        <svg viewBox="0 0 24 24" role="presentation" focusable="false">
-          <path d="M5 20h14v-2H5v2zM19 9h-4V3H9v6H5l7 7 7-7z" />
-        </svg>
+        {downloadBusy ? (
+          <span className="action-btn-spinner" aria-hidden="true" />
+        ) : (
+          <svg viewBox="0 0 24 24" role="presentation" focusable="false">
+            <path d="M5 20h14v-2H5v2zm7-17v10.17l-3.59-3.58L7 11l5 5 5-5-1.41-1.41L13 13.17V3h-1z" />
+          </svg>
+        )}
       </button>
       <button
         type="button"
-        className={`section-action-btn cache-action-btn${cacheStatus === 'cached' ? ' cached' : ''}${cacheStatus === 'partial' ? ' partial' : ''}`}
+        className={`section-action-btn cache-action-btn${cacheStatus === 'cached' ? ' cached' : ''}${cacheStatus === 'partial' ? ' partial' : ''}${cacheBusy ? ' busy' : ''}`}
         onClick={onCacheOpen}
-        disabled={cacheBusy}
+        disabled={cacheBusy || cacheDisabled}
         title={cacheLabel}
         aria-label={cacheLabel}
       >
-        <svg viewBox="0 0 24 24" role="presentation" focusable="false">
-          {cacheStatus === 'cached' ? (
+        {cacheBusy ? (
+          <span className="action-btn-spinner" aria-hidden="true" />
+        ) : cacheStatus === 'cached' ? (
+          <svg viewBox="0 0 24 24" role="presentation" focusable="false">
             <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z" />
-          ) : (
-            <path d="M12 3v10.17l-3.59-3.58L7 11l5 5 5-5-1.41-1.41L12 13.17V3h-2zM6 19h12v-2H6v2z" />
-          )}
-        </svg>
-        {cacheStatus === 'partial' && <span className="cache-btn-dot" aria-hidden="true" />}
+          </svg>
+        ) : (
+          <svg viewBox="0 0 24 24" role="presentation" focusable="false">
+            <path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5v-3h3.56c.69 1.19 1.97 2 3.45 2s2.75-.81 3.45-2H19v3zm-4.45-5c-.55.92-1.48 1.5-2.55 1.5s-2-.58-2.55-1.5H5V5h14v9h-4.45zM11 7v3H8.5l3.5 3.5L15.5 10H13V7h-2z" />
+          </svg>
+        )}
+        {cacheStatus === 'partial' && !cacheBusy && <span className="cache-btn-dot" aria-hidden="true" />}
       </button>
     </span>
   );
@@ -2100,6 +2120,7 @@ function App() {
   const [subjectCacheStatus, setSubjectCacheStatus] = useState('none');
   const cachedKeysRef = useRef(new Set());
   const [cacheManagerOpen, setCacheManagerOpen] = useState(false);
+  const [cacheManagerInitialScope, setCacheManagerInitialScope] = useState('subject');
   const [pendingDownloadScope, setPendingDownloadScope] = useState(null);
   const [remarks, setRemarks] = useState([]);
   const [pageAnnotations, setPageAnnotations] = useState([]);
@@ -3498,7 +3519,8 @@ function App() {
     try { cacheAbortRef.current?.abort(); } catch { /* no-op */ }
   }, []);
 
-  const handleOpenCacheManager = useCallback(() => {
+  const handleOpenCacheManager = useCallback((scope = 'subject') => {
+    setCacheManagerInitialScope(scope);
     setCacheManagerOpen(true);
   }, []);
 
@@ -11337,7 +11359,7 @@ function App() {
               cacheStatus={subjectCacheStatus}
               cacheBusy={cacheProgress?.phase === 'caching'}
               onDownload={() => handleRequestDownload('subject')}
-              onCacheOpen={handleOpenCacheManager}
+              onCacheOpen={() => handleOpenCacheManager('subject')}
               downloadLabelKey="downloadSubject"
               cacheLabelKey="cacheSubject"
             />
@@ -11665,7 +11687,7 @@ function App() {
                     cacheStatus={sectionCacheStatus}
                     cacheBusy={cacheProgress?.phase === 'caching'}
                     onDownload={() => handleRequestDownload('section')}
-                    onCacheOpen={handleOpenCacheManager}
+                    onCacheOpen={() => handleOpenCacheManager('section')}
                     downloadLabelKey="downloadSection"
                   />
                 </span>
@@ -11827,7 +11849,7 @@ function App() {
                     cacheStatus={sectionCacheStatus}
                     cacheBusy={cacheProgress?.phase === 'caching'}
                     onDownload={() => handleRequestDownload('section')}
-                    onCacheOpen={handleOpenCacheManager}
+                    onCacheOpen={() => handleOpenCacheManager('section')}
                     downloadLabelKey="downloadSection"
                   />
                 </span>
@@ -11964,6 +11986,19 @@ function App() {
               data-tooltip={_('selectSubject')}
               aria-label={_('selectSubject')}
             ><span className="sidebar-icon-btn-text" ref={subjectBtnTextRef}>{getSubjectAbbreviation(selectedBook, uiLanguage)}</span></button>
+            <div className="collapsed-scope-actions">
+              <SectionActionButtons
+                language={uiLanguage}
+                downloadBusy={downloadBusy}
+                downloadDisabled={!selectedBook || !structure.length}
+                cacheStatus={subjectCacheStatus}
+                cacheBusy={cacheProgress?.phase === 'caching'}
+                onDownload={() => handleRequestDownload('subject')}
+                onCacheOpen={() => handleOpenCacheManager('subject')}
+                downloadLabelKey="downloadSubject"
+                cacheLabelKey="cacheSubject"
+              />
+            </div>
             <button
               className="sidebar-icon-btn"
               onClick={cycleUiLanguage}
@@ -11979,7 +12014,20 @@ function App() {
                 data-tooltip={_('bookSection')}
                 aria-label={_('bookSection')}
               ><span className="sidebar-icon-btn-text">{collapsedCombinedDisplay}</span></button>
-            ) : null}
+            ) : (
+              <div className="collapsed-scope-actions">
+                <SectionActionButtons
+                  language={uiLanguage}
+                  downloadBusy={downloadBusy}
+                  downloadDisabled={false}
+                  cacheStatus={sectionCacheStatus}
+                  cacheBusy={cacheProgress?.phase === 'caching'}
+                  onDownload={() => handleRequestDownload('section')}
+                  onCacheOpen={() => handleOpenCacheManager('section')}
+                  downloadLabelKey="downloadSection"
+                />
+              </div>
+            )}
             {/* Page selector – collapsed */}
             {maxNavigablePage > 1 && (
               <button
@@ -13723,6 +13771,7 @@ function App() {
 
       <CacheManagerModal
         open={cacheManagerOpen}
+        initialScope={cacheManagerInitialScope}
         onClose={() => {
           setCacheManagerOpen(false);
           recomputeCacheStatus(collectSelectedViewSources().cacheUrls);

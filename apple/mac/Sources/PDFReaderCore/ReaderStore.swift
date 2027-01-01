@@ -153,6 +153,8 @@ public final class ReaderStore: ObservableObject {
     /// True while a native pane is tracking or decelerating. Not `@Published`.
     public private(set) var isLivePageScroll = false
     private var pendingRemarksReloadAfterScroll = false
+    private var pendingLocalDeleteIds: Set<String> = []
+    private var remarksMutationVersion: Int = 0
     private var pendingSelectedPageId: String?
 
     // MARK: - Annotations
@@ -1079,13 +1081,35 @@ public final class ReaderStore: ObservableObject {
     public func loadRemarks() async {
         let book = annotationBookId
         guard !book.isEmpty else { return }
-        if let resp = try? await api.fetchRemarks(
-            userId: userId,
-            subjectId: subjectId,
-            bookId: book,
-            sectionId: currentSection?.fileKey
-        ) {
-            self.remarks = resp.remarks
+        for _ in 0..<3 {
+            await queue.flush()
+            let versionBeforeFetch = remarksMutationVersion
+            guard let resp = try? await api.fetchRemarks(
+                userId: userId,
+                subjectId: subjectId,
+                bookId: book,
+                sectionId: currentSection?.fileKey
+            ) else {
+                break
+            }
+            if remarksMutationVersion != versionBeforeFetch {
+                // A local draw/erase occurred while fetchRemarks was in flight;
+                // retry after flushing so a stale snapshot never resurrects erased strokes.
+                continue
+            }
+            let pending = await queue.pendingChanges(
+                userId: userId,
+                subjectId: subjectId,
+                bookId: book,
+                sectionId: currentSection?.fileKey
+            )
+            var merged = resp.remarks.filter { !pending.deletedIds.contains($0.id) && !pendingLocalDeleteIds.contains($0.id) }
+            let existingIds = Set(merged.map(\.id))
+            for added in pending.added where !existingIds.contains(added.id) && !pendingLocalDeleteIds.contains(added.id) {
+                merged.append(added)
+            }
+            self.remarks = merged
+            break
         }
         await loadRedoForCurrentPage()
         refreshAnnotationCounts()
@@ -1108,16 +1132,33 @@ public final class ReaderStore: ObservableObject {
         }
     }
 
+    public func addRemarkLocally(_ remark: AnnotationRemark) {
+        var stored = remark
+        if stored.pageId == nil || stored.pageId?.isEmpty == true {
+            stored.pageId = selectedPageId
+        }
+        remarksMutationVersion &+= 1
+        pendingLocalDeleteIds.remove(stored.id)
+        if !remarks.contains(where: { $0.id == stored.id }) {
+            remarks.append(stored)
+        }
+        refreshAnnotationCounts()
+    }
+
     public func addRemark(_ remark: AnnotationRemark, clearRedo: Bool = true) async {
         var stored = remark
         if stored.pageId == nil || stored.pageId?.isEmpty == true {
             stored.pageId = selectedPageId
         }
-        remarks.append(stored)
-        let pageId = stored.pageId ?? selectedPageId
-        if clearRedo {
-            await clearRedoHistory(pageId: pageId)
+        if pendingLocalDeleteIds.contains(stored.id) {
+            // Stroke was already erased before this async Task started.
+            return
         }
+        remarksMutationVersion &+= 1
+        if !remarks.contains(where: { $0.id == stored.id }) {
+            remarks.append(stored)
+        }
+        let pageId = stored.pageId ?? selectedPageId
         refreshAnnotationCounts()
         await queue.enqueue(
             userId: userId,
@@ -1127,6 +1168,9 @@ public final class ReaderStore: ObservableObject {
             type: "addRemark",
             remark: stored
         )
+        if clearRedo {
+            await clearRedoHistory(pageId: pageId)
+        }
     }
 
     private func clearRedoHistory(pageId: String) async {
@@ -1151,6 +1195,7 @@ public final class ReaderStore: ObservableObject {
         if let width { remarks[idx].width = width }
         if let fontSize { remarks[idx].fontSize = fontSize }
         if let color { remarks[idx].color = color }
+        remarksMutationVersion &+= 1
         let updated = remarks[idx]
         await queue.enqueue(
             userId: userId,
@@ -1162,15 +1207,33 @@ public final class ReaderStore: ObservableObject {
         )
     }
 
-    public func deleteRemark(_ remark: AnnotationRemark, clearRedo: Bool = true) async {
+    public func removeRemarkLocally(_ remark: AnnotationRemark) {
+        remarksMutationVersion &+= 1
+        pendingLocalDeleteIds.insert(remark.id)
         remarks.removeAll { $0.id == remark.id }
-        if clearRedo {
-            await clearRedoHistory(pageId: remark.pageId ?? selectedPageId)
-        }
+        refreshAnnotationCounts()
+    }
+
+    public func deleteRemark(
+        _ remark: AnnotationRemark,
+        fallbackPageId: String? = nil,
+        fallbackLangId: String? = nil,
+        fallbackRole: String? = nil,
+        clearRedo: Bool = true
+    ) async {
+        remarksMutationVersion &+= 1
+        pendingLocalDeleteIds.insert(remark.id)
+        remarks.removeAll { $0.id == remark.id }
         refreshAnnotationCounts()
         var stored = remark
         if stored.pageId == nil || stored.pageId?.isEmpty == true {
-            stored.pageId = selectedPageId
+            stored.pageId = (fallbackPageId?.isEmpty == false ? fallbackPageId : nil) ?? selectedPageId
+        }
+        if stored.langId == nil || stored.langId?.isEmpty == true {
+            stored.langId = (fallbackLangId?.isEmpty == false ? fallbackLangId : nil)
+        }
+        if stored.role == nil || stored.role?.isEmpty == true {
+            stored.role = (fallbackRole?.isEmpty == false ? fallbackRole : nil)
         }
         await queue.enqueue(
             userId: userId,
@@ -1180,6 +1243,10 @@ public final class ReaderStore: ObservableObject {
             type: "deleteRemark",
             remark: stored
         )
+        pendingLocalDeleteIds.remove(remark.id)
+        if clearRedo {
+            await clearRedoHistory(pageId: stored.pageId ?? selectedPageId)
+        }
     }
 
     public func undoLastAnnotation() async {
@@ -1230,6 +1297,7 @@ public final class ReaderStore: ObservableObject {
     }
 
     public func eraseAnnotations(scope: String) async {
+        remarksMutationVersion &+= 1
         let book = annotationBookId
         let sec = annotationSectionId
         switch scope {
