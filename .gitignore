@@ -5,6 +5,7 @@ node_modules/*
 dist
 data
 .env
+backup
 .DS_Store
 logs/*
 logs/server.log
@@ -19,3 +20,12 @@ _tmp_answer_audit_4a01.png
 public/index.html
 .playwright-profiles/
 apple/build/signing/
+apple/mac/build/
+apple/iphone/build/
+apple/ipad/build/
+apple/mac/.build/
+apple/iphone/.build/
+apple/ipad/.build/
+apple/mac/.swiftpm/
+apple/iphone/.swiftpm/
+apple/ipad/.swiftpm/

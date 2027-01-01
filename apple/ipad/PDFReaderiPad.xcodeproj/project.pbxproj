@@ -1,0 +1,251 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 60;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		IPDSRC0000000000000001 /* Sources/PDFReaderiPad/PDFReaderiPadApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = IPDREF0000000000000001 /* Sources/PDFReaderiPad/PDFReaderiPadApp.swift */; };
+		IPDSRC0000000000000002 /* Sources/PDFReaderiPad/IPadPdfPaneView.swift in Sources */ = {isa = PBXBuildFile; fileRef = IPDREF0000000000000002 /* Sources/PDFReaderiPad/IPadPdfPaneView.swift */; };
+		IPDSRC0000000000000003 /* Sources/PDFReaderiPad/IPadNativePageScrollView.swift in Sources */ = {isa = PBXBuildFile; fileRef = IPDREF0000000000000003 /* Sources/PDFReaderiPad/IPadNativePageScrollView.swift */; };
+		IPDSRC0000000000000004 /* Sources/PDFReaderiPad/IPadPencilCanvasView.swift in Sources */ = {isa = PBXBuildFile; fileRef = IPDREF0000000000000004 /* Sources/PDFReaderiPad/IPadPencilCanvasView.swift */; };
+		IPDRES0000000000000001 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = IPDREF0000000000000101 /* Assets.xcassets */; };
+		IPDRES0000000000000002 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = IPDREF0000000000000102 /* PrivacyInfo.xcprivacy */; };
+		IPDFWK0000000000000001 /* PDFReaderCore in Frameworks */ = {isa = PBXBuildFile; productRef = IPDPKG0000000000000001 /* PDFReaderCore */; };
+		IPDFWK0000000000000002 /* PDFReaderSharedUI in Frameworks */ = {isa = PBXBuildFile; productRef = IPDPKG0000000000000002 /* PDFReaderSharedUI */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		IPDREF0000000000000001 /* Sources/PDFReaderiPad/PDFReaderiPadApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/PDFReaderiPad/PDFReaderiPadApp.swift; sourceTree = "<group>"; };
+		IPDREF0000000000000002 /* Sources/PDFReaderiPad/IPadPdfPaneView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/PDFReaderiPad/IPadPdfPaneView.swift; sourceTree = "<group>"; };
+		IPDREF0000000000000003 /* Sources/PDFReaderiPad/IPadNativePageScrollView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/PDFReaderiPad/IPadNativePageScrollView.swift; sourceTree = "<group>"; };
+		IPDREF0000000000000004 /* Sources/PDFReaderiPad/IPadPencilCanvasView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/PDFReaderiPad/IPadPencilCanvasView.swift; sourceTree = "<group>"; };
+		IPDREF0000000000000101 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		IPDREF0000000000000102 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		IPDREF0000000000000103 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		IPDREF0000000000000104 /* PDFReaderiPad.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = PDFReaderiPad.app; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		IPDFRM0000000000000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				IPDFWK0000000000000001 /* PDFReaderCore in Frameworks */,
+				IPDFWK0000000000000002 /* PDFReaderSharedUI in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		IPDGRP0000000000000001 = {
+			isa = PBXGroup;
+			children = (
+				IPDREF0000000000000001 /* Sources/PDFReaderiPad/PDFReaderiPadApp.swift */,
+				IPDREF0000000000000002 /* Sources/PDFReaderiPad/IPadPdfPaneView.swift */,
+				IPDREF0000000000000003 /* Sources/PDFReaderiPad/IPadNativePageScrollView.swift */,
+				IPDREF0000000000000004 /* Sources/PDFReaderiPad/IPadPencilCanvasView.swift */,
+				IPDREF0000000000000101 /* Assets.xcassets */,
+				IPDREF0000000000000102 /* PrivacyInfo.xcprivacy */,
+				IPDREF0000000000000103 /* Info.plist */,
+				IPDGRP0000000000000002 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		IPDGRP0000000000000002 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				IPDREF0000000000000104 /* PDFReaderiPad.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		IPDTGT0000000000000001 /* PDFReaderiPad */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = IPDCFG0000000000000001 /* Build configuration list for PBXNativeTarget "PDFReaderiPad" */;
+			buildPhases = (
+				IPDSRC0000000000000100 /* Sources */,
+				IPDFRM0000000000000001 /* Frameworks */,
+				IPDRES0000000000000100 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = PDFReaderiPad;
+			packageProductDependencies = (
+				IPDPKG0000000000000001 /* PDFReaderCore */,
+				IPDPKG0000000000000002 /* PDFReaderSharedUI */,
+			);
+			productName = PDFReaderiPad;
+			productReference = IPDREF0000000000000104 /* PDFReaderiPad.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		IPDPRJ0000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				LastUpgradeCheck = 2700;
+				TargetAttributes = {
+					IPDTGT0000000000000001 = {
+						DevelopmentTeam = N8PHBY48Y9;
+					};
+				};
+			};
+			buildConfigurationList = IPDCFG0000000000000002 /* Build configuration list for PBXProject "PDFReaderiPad" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = IPDGRP0000000000000001;
+			packageReferences = (
+				IPDPKG0000000000000003 /* XCLocalSwiftPackageReference "." */,
+			);
+			productRefGroup = IPDGRP0000000000000002 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				IPDTGT0000000000000001 /* PDFReaderiPad */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		IPDRES0000000000000100 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				IPDRES0000000000000001 /* Assets.xcassets in Resources */,
+				IPDRES0000000000000002 /* PrivacyInfo.xcprivacy in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		IPDSRC0000000000000100 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				IPDSRC0000000000000001 /* Sources/PDFReaderiPad/PDFReaderiPadApp.swift in Sources */,
+				IPDSRC0000000000000002 /* Sources/PDFReaderiPad/IPadPdfPaneView.swift in Sources */,
+				IPDSRC0000000000000003 /* Sources/PDFReaderiPad/IPadNativePageScrollView.swift in Sources */,
+				IPDSRC0000000000000004 /* Sources/PDFReaderiPad/IPadPencilCanvasView.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		IPDCFG0000000000000011 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		IPDCFG0000000000000012 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		IPDCFG0000000000000013 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 11;
+				DEVELOPMENT_TEAM = N8PHBY48Y9;
+				INFOPLIST_FILE = Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "PDF Reader";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "io.dedyn.ai-edu.pdfreader.ipad";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PROVISIONING_PROFILE_SPECIFIER = "";
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 2;
+			};
+			name = Debug;
+		};
+		IPDCFG0000000000000014 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 11;
+				DEVELOPMENT_TEAM = N8PHBY48Y9;
+				INFOPLIST_FILE = Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "PDF Reader";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "io.dedyn.ai-edu.pdfreader.ipad";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PROVISIONING_PROFILE_SPECIFIER = "";
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 2;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		IPDCFG0000000000000001 /* Build configuration list for PBXNativeTarget "PDFReaderiPad" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				IPDCFG0000000000000013 /* Debug */,
+				IPDCFG0000000000000014 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		IPDCFG0000000000000002 /* Build configuration list for PBXProject "PDFReaderiPad" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				IPDCFG0000000000000011 /* Debug */,
+				IPDCFG0000000000000012 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		IPDPKG0000000000000003 /* XCLocalSwiftPackageReference "." */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = .;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		IPDPKG0000000000000001 /* PDFReaderCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = IPDPKG0000000000000003 /* XCLocalSwiftPackageReference "." */;
+			productName = PDFReaderCore;
+		};
+		IPDPKG0000000000000002 /* PDFReaderSharedUI */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = IPDPKG0000000000000003 /* XCLocalSwiftPackageReference "." */;
+			productName = PDFReaderSharedUI;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = IPDPRJ0000000000000001 /* Project object */;
+}

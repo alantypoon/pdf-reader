@@ -18,7 +18,8 @@ import { isDebugScrollingMomentum, isDebugScrollingPersistence, isDebugZooming, 
 import { myScrollBy, myScrollTo } from './MyScroll';
 import { loadScrollPos, deleteScrollKeys } from './myLocalStorage';
 import { initQueue, enqueue, updateScope, getPendingCount } from './annotationQueue';
-import { cacheUrls as cacheUrlsToDb, cacheAllKeys, cacheDeleteKeys, cacheGetAllEntries } from './pageCache';
+import { cacheUrls as cacheUrlsToDb, cacheAllKeys, cacheDeleteKeys, cacheGetAllEntries, cacheClear } from './pageCache';
+import { extractStoredEntries, buildStoredZip } from './storedZip';
 
 const PREFERENCES_KEY = 'pdfReaderPreferences';
 const COPY_DIALOG_DEFAULTS_KEY = 'pdfReaderCopyDialogDefaults';
@@ -797,19 +798,128 @@ function formatBytes(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+function chapterDisplayLabel(book, language) {
+  const bookId = String(book?.id || '').trim();
+  const zhName = typeof book?.nameZh === 'string' ? book.nameZh.trim() : '';
+  const enName = typeof book?.nameEn === 'string' ? book.nameEn.trim() : '';
+  const fallbackName = typeof book?.name === 'string' ? book.name.trim() : '';
+  const displayName = language === 'tc'
+    ? (zhName || enName || fallbackName || bookId)
+    : (enName || fallbackName || zhName || bookId);
+  const upperId = bookId.toUpperCase();
+  if (!displayName || displayName.toUpperCase() === upperId) return upperId;
+  return `${upperId} - ${displayName}`;
+}
+
+function cacheSectionOptionsForChapter(chapter, language) {
+  const seen = new Set();
+  const options = [];
+  (chapter?.contents || []).forEach((item) => {
+    const fileKey = String(getSectionFileId(item) ?? '').trim();
+    if (!fileKey || seen.has(fileKey)) return;
+    seen.add(fileKey);
+    const en = getSectionName(item, 'en');
+    const tc = getSectionName(item, 'tc');
+    const name = language === 'tc' ? (tc || en) : (en || tc);
+    const displayId = item?.section ?? fileKey;
+    options.push({
+      fileKey,
+      title: `${displayId}${name ? `. ${name}` : ''}`,
+    });
+  });
+  return options;
+}
+
+function flattenCacheTargets(structure) {
+  const all = [];
+  (structure || []).forEach((chapter) => {
+    const chapterId = String(chapter?.id || '').trim();
+    if (!chapterId) return;
+    cacheSectionOptionsForChapter(chapter, 'en').forEach((option) => {
+      all.push({ chapterId, fileKey: option.fileKey });
+    });
+  });
+  return all;
+}
+
+function cacheTargetsInRange(structure, fromChapterId, fromFileKey, toChapterId, toFileKey) {
+  const all = flattenCacheTargets(structure);
+  if (!all.length) return [];
+  const indexOf = (chapterId, fileKey, preferLast) => {
+    if (fileKey) {
+      const idx = all.findIndex((item) => item.chapterId === chapterId && String(item.fileKey) === String(fileKey));
+      if (idx >= 0) return idx;
+    }
+    const matches = all
+      .map((item, idx) => (item.chapterId === chapterId ? idx : -1))
+      .filter((idx) => idx >= 0);
+    if (!matches.length) return -1;
+    return preferLast ? matches[matches.length - 1] : matches[0];
+  };
+  const startIdx = indexOf(fromChapterId, fromFileKey, false);
+  const endIdx = indexOf(toChapterId, toFileKey, true);
+  if (startIdx < 0 || endIdx < 0) return [];
+  return all.slice(Math.min(startIdx, endIdx), Math.max(startIdx, endIdx) + 1);
+}
+
+function textbookViewRequest(viewId) {
+  if (viewId === VIEW_EN_STUDENT) return { language: 'en', role: 'student' };
+  if (viewId === VIEW_TC_STUDENT) return { language: 'tc', role: 'student' };
+  if (viewId === VIEW_EN_TEACHER) return { language: 'en', role: 'teacher' };
+  if (viewId === VIEW_TC_TEACHER) return { language: 'tc', role: 'teacher' };
+  return null;
+}
+
 /**
- * Cache Manager Modal — shows all cached sections with page counts & sizes,
- * plus delete-section and add-current-section controls.
+ * Cache Manager Modal — subject / book-range / section-range caching,
+ * plus the list of already cached groups.
  */
-function CacheManagerModal({ open, onClose, onAddCurrent, addCurrentDisabled, addCurrentBusy, language }) {
+function CacheManagerModal({
+  open,
+  onClose,
+  language,
+  structure,
+  selectedChapter,
+  selectedFile,
+  subjectLabel,
+  cacheProgress,
+  onCancelCache,
+  onCacheSubject,
+  onCacheBookRange,
+  onCacheSectionRange,
+  onCacheCurrent,
+  showCacheCurrent = false,
+  onCacheChanged,
+}) {
   const _ = (key) => t(key, uiLang(language));
-  const [entries, setEntries] = useState(null); // null = loading
-  const [deleting, setDeleting] = useState(null); // group key being deleted
+  const displayLang = language === 'tc' ? 'tc' : 'en';
+  const [entries, setEntries] = useState(null);
+  const [deleting, setDeleting] = useState(null);
+  const [clearing, setClearing] = useState(false);
+  const [bookFromId, setBookFromId] = useState('');
+  const [bookToId, setBookToId] = useState('');
+  const [sectionFromValue, setSectionFromValue] = useState('');
+  const [sectionToValue, setSectionToValue] = useState('');
+  const isBusy = cacheProgress?.phase === 'caching';
+  const chapters = structure || [];
+
+  const resolvedBookId = useCallback((current) => {
+    if (chapters.some((chapter) => chapter.id === current)) return current;
+    if (chapters.some((chapter) => chapter.id === selectedChapter)) return selectedChapter;
+    return chapters[0]?.id || '';
+  }, [chapters, selectedChapter]);
+
+  const resolvedFileKey = useCallback((chapterId, current) => {
+    const chapter = chapters.find((item) => item.id === chapterId);
+    const options = cacheSectionOptionsForChapter(chapter, displayLang);
+    if (options.some((option) => option.fileKey === String(current))) return String(current);
+    if (options.some((option) => option.fileKey === String(selectedFile))) return String(selectedFile);
+    return options[0]?.fileKey || '';
+  }, [chapters, displayLang, selectedFile]);
 
   const load = useCallback(async () => {
     setEntries(null);
     const raw = await cacheGetAllEntries();
-    // Group by section path (everything before the filename)
     const groups = new Map();
     raw.forEach(({ url, size, savedAt }) => {
       const { group } = parseCacheUrlSection(url);
@@ -820,32 +930,72 @@ function CacheManagerModal({ open, onClose, onAddCurrent, addCurrentDisabled, ad
       g.urls.push(url);
       if (savedAt > g.savedAt) g.savedAt = savedAt;
     });
-    // Sort by group name, skip blank groups
     const sorted = [...groups.entries()].filter(([g]) => g).sort((a, b) => a[0].localeCompare(b[0]));
     setEntries(sorted);
   }, []);
 
   useEffect(() => {
-    if (open) load();
-  }, [open, load]);
+    if (!open) return;
+    load();
+    const first = chapters[0]?.id || '';
+    const last = chapters[chapters.length - 1]?.id || '';
+    const currentBook = chapters.some((chapter) => chapter.id === selectedChapter) ? selectedChapter : first;
+    setBookFromId(first);
+    setBookToId(last);
+    const fromChapter = chapters.find((chapter) => chapter.id === first);
+    const toChapter = chapters.find((chapter) => chapter.id === last);
+    const fromOptions = cacheSectionOptionsForChapter(fromChapter, displayLang);
+    const toOptions = cacheSectionOptionsForChapter(toChapter, displayLang);
+    const currentChapter = chapters.find((chapter) => chapter.id === currentBook);
+    const currentOptions = cacheSectionOptionsForChapter(currentChapter, displayLang);
+    const currentKey = currentOptions.some((option) => option.fileKey === String(selectedFile))
+      ? String(selectedFile)
+      : (currentOptions[0]?.fileKey || '');
+    setSectionFromValue(first && (fromOptions[0]?.fileKey || '') ? `${first}::${fromOptions[0].fileKey}` : '');
+    setSectionToValue(last && (toOptions[toOptions.length - 1]?.fileKey || '') ? `${last}::${toOptions[toOptions.length - 1].fileKey}` : '');
+    if (currentBook && currentKey) {
+      // Keep the current section available as the default when the subject has only one book.
+      if (chapters.length === 1) {
+        setSectionFromValue(`${currentBook}::${currentKey}`);
+        setSectionToValue(`${currentBook}::${currentKey}`);
+      }
+    }
+  }, [open, load, chapters, selectedChapter, selectedFile, displayLang]);
 
   const prevBusyRef = useRef(false);
   useEffect(() => {
-    if (prevBusyRef.current && !addCurrentBusy && open) load();
-    prevBusyRef.current = addCurrentBusy;
-  }, [addCurrentBusy, open, load]);
+    if (prevBusyRef.current && !isBusy && open) load();
+    prevBusyRef.current = isBusy;
+  }, [isBusy, open, load]);
 
   const handleDelete = useCallback(async (group, urls) => {
     setDeleting(group);
     await cacheDeleteKeys(urls);
     setDeleting(null);
-    load();
-  }, [load]);
+    await load();
+    onCacheChanged?.();
+  }, [load, onCacheChanged]);
+
+  const handleClearAll = useCallback(async () => {
+    setClearing(true);
+    await cacheClear();
+    setClearing(false);
+    await load();
+    onCacheChanged?.();
+  }, [load, onCacheChanged]);
 
   if (!open) return null;
 
   const totalPages = entries ? entries.reduce((s, [, g]) => s + g.pages, 0) : 0;
   const totalSize = entries ? entries.reduce((s, [, g]) => s + g.totalSize, 0) : 0;
+  const fromBook = resolvedBookId(bookFromId);
+  const toBook = resolvedBookId(bookToId);
+  const [sectionFromBookId, sectionFromFileKey] = String(sectionFromValue || '').split('::');
+  const [sectionToBookId, sectionToFileKey] = String(sectionToValue || '').split('::');
+  const resolvedFromBook = resolvedBookId(sectionFromBookId);
+  const resolvedToBook = resolvedBookId(sectionToBookId);
+  const resolvedFromFile = resolvedFileKey(resolvedFromBook, sectionFromFileKey);
+  const resolvedToFile = resolvedFileKey(resolvedToBook, sectionToFileKey);
 
   return createPortal(
     <div className="cache-mgr-overlay" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }} role="dialog" aria-modal="true" aria-label={_('cacheManagerTitle')}>
@@ -855,69 +1005,241 @@ function CacheManagerModal({ open, onClose, onAddCurrent, addCurrentDisabled, ad
           <button type="button" className="cache-mgr-close" onClick={onClose} aria-label={_('close') || 'Close'}>✕</button>
         </div>
 
-        {entries === null ? (
-          <div className="cache-mgr-empty">{_('loading')}</div>
-        ) : entries.length === 0 ? (
-          <div className="cache-mgr-empty">{_('cacheManagerEmpty')}</div>
-        ) : (
-          <>
-            <div className="cache-mgr-summary">
-              {_('cacheManagerSummary')
-                .replace('{sections}', String(entries.length))
-                .replace('{pages}', String(totalPages))
-                .replace('{size}', formatBytes(totalSize))}
-            </div>
-            <div className="cache-mgr-table-wrap">
-              <table className="cache-mgr-table">
-                <thead>
-                  <tr>
-                    <th>{_('cacheManagerColSection')}</th>
-                    <th className="cache-mgr-num">{_('cacheManagerColPages')}</th>
-                    <th className="cache-mgr-num">{_('cacheManagerColSize')}</th>
-                    <th className="cache-mgr-actions-cell">{_('cacheManagerDelete')}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {entries.map(([group, data]) => (
-                    <tr key={group}>
-                      <td className="cache-mgr-path" title={group}>{group}</td>
-                      <td className="cache-mgr-num">{data.pages}</td>
-                      <td className="cache-mgr-num">{formatBytes(data.totalSize)}</td>
-                      <td className="cache-mgr-actions-cell">
-                        <button
-                          type="button"
-                          className="cache-mgr-del-btn"
-                          onClick={() => handleDelete(group, data.urls)}
-                          disabled={deleting === group}
-                          title={_('cacheManagerDelete')}
-                          aria-label={`${_('cacheManagerDelete')}: ${group}`}
-                        >
-                          {deleting === group ? '…' : '🗑'}
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </>
-        )}
-
-        <div className="cache-mgr-footer">
+        <div className="cache-mgr-body">
           <button
             type="button"
-            className={`cache-mgr-add-btn${addCurrentBusy ? ' busy' : ''}`}
-            onClick={onAddCurrent}
-            disabled={addCurrentDisabled || addCurrentBusy}
-            title={_('cacheManagerAddCurrent')}
+            className="cache-mgr-scope-btn"
+            onClick={onCacheSubject}
+            disabled={!chapters.length || isBusy}
           >
-            <svg viewBox="0 0 24 24" focusable="false" role="presentation">
-              <path d="M5 20h14v-2H5v2zM19 9h-4V3H9v6H5l7 7 7-7z" />
-            </svg>
-            {addCurrentBusy ? _('caching') : _('cacheManagerAddCurrent')}
+            <span className="cache-mgr-scope-title">{_('cacheSubject')}</span>
+            <span className="cache-mgr-scope-sub">{subjectLabel}</span>
           </button>
+
+          <div className="cache-mgr-range-card">
+            <div className="cache-mgr-range-title">{_('cacheBooksRange')}</div>
+            <div className="cache-mgr-range-row">
+              <label>{_('cacheFrom')}</label>
+              <select value={fromBook} onChange={(e) => setBookFromId(e.target.value)} disabled={!chapters.length || isBusy}>
+                {chapters.map((chapter) => (
+                  <option key={`book-from-${chapter.id}`} value={chapter.id}>{chapterDisplayLabel(chapter, displayLang)}</option>
+                ))}
+              </select>
+            </div>
+            <div className="cache-mgr-range-row">
+              <label>{_('cacheTo')}</label>
+              <select value={toBook} onChange={(e) => setBookToId(e.target.value)} disabled={!chapters.length || isBusy}>
+                {chapters.map((chapter) => (
+                  <option key={`book-to-${chapter.id}`} value={chapter.id}>{chapterDisplayLabel(chapter, displayLang)}</option>
+                ))}
+              </select>
+            </div>
+            <button
+              type="button"
+              className="cache-mgr-range-btn"
+              onClick={() => onCacheBookRange(fromBook, toBook)}
+              disabled={!chapters.length || isBusy}
+            >
+              {_('cacheSelectedBooks')}
+            </button>
+          </div>
+
+          <div className="cache-mgr-range-card">
+            <div className="cache-mgr-range-title">{_('cacheSectionsRange')}</div>
+            <div className="cache-mgr-range-row">
+              <label>{_('cacheFrom')}</label>
+              <select
+                value={`${resolvedFromBook}::${resolvedFromFile}`}
+                onChange={(e) => setSectionFromValue(e.target.value)}
+                disabled={!chapters.length || isBusy}
+              >
+                {chapters.map((chapter) => (
+                  <optgroup key={`sec-from-${chapter.id}`} label={chapterDisplayLabel(chapter, displayLang)}>
+                    {cacheSectionOptionsForChapter(chapter, displayLang).map((option) => (
+                      <option key={`sec-from-${chapter.id}-${option.fileKey}`} value={`${chapter.id}::${option.fileKey}`}>
+                        {chapter.id.toUpperCase()} · {option.title}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+            </div>
+            <div className="cache-mgr-range-row">
+              <label>{_('cacheTo')}</label>
+              <select
+                value={`${resolvedToBook}::${resolvedToFile}`}
+                onChange={(e) => setSectionToValue(e.target.value)}
+                disabled={!chapters.length || isBusy}
+              >
+                {chapters.map((chapter) => (
+                  <optgroup key={`sec-to-${chapter.id}`} label={chapterDisplayLabel(chapter, displayLang)}>
+                    {cacheSectionOptionsForChapter(chapter, displayLang).map((option) => (
+                      <option key={`sec-to-${chapter.id}-${option.fileKey}`} value={`${chapter.id}::${option.fileKey}`}>
+                        {chapter.id.toUpperCase()} · {option.title}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+            </div>
+            <button
+              type="button"
+              className="cache-mgr-range-btn"
+              onClick={() => onCacheSectionRange(resolvedFromBook, resolvedFromFile, resolvedToBook, resolvedToFile)}
+              disabled={!chapters.length || isBusy}
+            >
+              {_('cacheSelectedSections')}
+            </button>
+          </div>
+
+          {showCacheCurrent && (
+            <button
+              type="button"
+              className={`cache-mgr-add-btn${isBusy ? ' busy' : ''}`}
+              onClick={onCacheCurrent}
+              disabled={isBusy}
+            >
+              {isBusy ? _('caching') : _('cacheManagerAddCurrent')}
+            </button>
+          )}
+
+          {isBusy && (
+            <div className="cache-mgr-progress">
+              <div className="cache-mgr-progress-row">
+                <span>
+                  {cacheProgress.label
+                    ? `${_('caching')} ${cacheProgress.label} · ${cacheProgress.done}/${Math.max(1, cacheProgress.total)}`
+                    : `${_('caching')} ${cacheProgress.done}/${Math.max(1, cacheProgress.total)}`}
+                </span>
+                <button type="button" className="cache-mgr-progress-cancel" onClick={onCancelCache}>
+                  {_('cancel')}
+                </button>
+              </div>
+              <div className="cache-toast-track">
+                <div
+                  className="cache-toast-fill"
+                  style={{ width: `${cacheProgress.total > 0 ? Math.round((cacheProgress.done / cacheProgress.total) * 100) : 8}%` }}
+                />
+              </div>
+            </div>
+          )}
+
+          {entries === null ? (
+            <div className="cache-mgr-empty">{_('loading')}</div>
+          ) : entries.length === 0 ? (
+            <div className="cache-mgr-empty">{_('cacheManagerEmpty')}</div>
+          ) : (
+            <>
+              <div className="cache-mgr-summary">
+                {_('cacheManagerSummary')
+                  .replace('{sections}', String(entries.length))
+                  .replace('{pages}', String(totalPages))
+                  .replace('{size}', formatBytes(totalSize))}
+              </div>
+              <div className="cache-mgr-table-wrap">
+                <table className="cache-mgr-table">
+                  <thead>
+                    <tr>
+                      <th>{_('cacheManagerColSection')}</th>
+                      <th className="cache-mgr-num">{_('cacheManagerColPages')}</th>
+                      <th className="cache-mgr-num">{_('cacheManagerColSize')}</th>
+                      <th className="cache-mgr-actions-cell">{_('cacheManagerDelete')}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {entries.map(([group, data]) => (
+                      <tr key={group}>
+                        <td className="cache-mgr-path" title={group}>{group}</td>
+                        <td className="cache-mgr-num">{data.pages}</td>
+                        <td className="cache-mgr-num">{formatBytes(data.totalSize)}</td>
+                        <td className="cache-mgr-actions-cell">
+                          <button
+                            type="button"
+                            className="cache-mgr-del-btn"
+                            onClick={() => handleDelete(group, data.urls)}
+                            disabled={deleting === group || isBusy}
+                            title={_('cacheManagerDelete')}
+                            aria-label={`${_('cacheManagerDelete')}: ${group}`}
+                          >
+                            {deleting === group ? '…' : '🗑'}
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+        </div>
+
+        <div className="cache-mgr-footer">
+          {entries && entries.length > 0 ? (
+            <button
+              type="button"
+              className="cache-mgr-clear-btn"
+              onClick={handleClearAll}
+              disabled={clearing || isBusy}
+            >
+              {_('clearAllCache')}
+            </button>
+          ) : <span />}
           <button type="button" className="cache-mgr-close-btn" onClick={onClose}>
             {_('close') || 'Close'}
+          </button>
+        </div>
+      </div>
+    </div>,
+    document.body
+  );
+}
+
+function DownloadConfirmModal({
+  open,
+  language,
+  scope,
+  subjectLabel,
+  bookCount,
+  sectionCount,
+  selectedChapter,
+  selectedFile,
+  viewLabels,
+  extraItems,
+  onCancel,
+  onConfirm,
+}) {
+  const _ = (key) => t(key, uiLang(language));
+  if (!open) return null;
+
+  const scopeTitle = scope === 'subject' ? _('downloadSubject') : _('downloadSection');
+  const targetSummary = scope === 'subject'
+    ? `${subjectLabel} (${bookCount} ${_('book')}, ${sectionCount} ${_('section')})`
+    : `${subjectLabel} • ${String(selectedChapter || '').toUpperCase()} §${selectedFile || '1'}`;
+
+  return createPortal(
+    <div className="cache-mgr-overlay" onClick={(e) => { if (e.target === e.currentTarget) onCancel(); }} role="dialog" aria-modal="true" aria-label={_('confirmDownloadTitle')}>
+      <div className="cache-mgr-dialog download-confirm-dialog">
+        <div className="cache-mgr-header">
+          <h2 className="cache-mgr-title">{_('confirmDownloadTitle')}</h2>
+          <button type="button" className="cache-mgr-close" onClick={onCancel} aria-label={_('close') || 'Close'}>✕</button>
+        </div>
+        <div className="download-confirm-body">
+          <p className="download-confirm-meta">{scopeTitle}</p>
+          <div className="download-confirm-card">
+            <p className="download-confirm-target">{targetSummary}</p>
+            {viewLabels?.length > 0 && (
+              <p className="download-confirm-meta">{_('view')}: {viewLabels.join(', ')}</p>
+            )}
+            {extraItems?.length > 0 && (
+              <p className="download-confirm-meta">{extraItems.join(', ')}</p>
+            )}
+            <p className="download-confirm-warning">{_('confirmDownloadWarning')}</p>
+          </div>
+        </div>
+        <div className="cache-mgr-footer">
+          <button type="button" className="cache-mgr-close-btn" onClick={onCancel}>{_('cancel')}</button>
+          <button type="button" className="cache-mgr-range-btn" style={{ width: 'auto', padding: '6px 16px' }} onClick={onConfirm}>
+            {_('confirmDownloadButton')}
           </button>
         </div>
       </div>
@@ -939,8 +1261,12 @@ function SectionActionButtons({
   cacheDisabled = false,
   onDownload,
   onCacheOpen,
+  downloadLabelKey = 'downloadPdf',
+  cacheLabelKey = 'cachePages',
 }) {
   const _ = (key) => t(key, uiLang(language));
+  const downloadLabel = _(downloadLabelKey);
+  const cacheLabel = cacheStatus === 'cached' ? _('cacheCachedTitle') : cacheStatus === 'partial' ? _('cachePartialTitle') : _(cacheLabelKey);
   return (
     <span className="sidebar-label-actions">
       <button
@@ -948,8 +1274,8 @@ function SectionActionButtons({
         className={`section-action-btn${downloadBusy ? ' busy' : ''}`}
         onClick={onDownload}
         disabled={downloadBusy || downloadDisabled}
-        title={_('downloadPdf')}
-        aria-label={_('downloadPdf')}
+        title={downloadLabel}
+        aria-label={downloadLabel}
       >
         <svg viewBox="0 0 24 24" role="presentation" focusable="false">
           <path d="M5 20h14v-2H5v2zM19 9h-4V3H9v6H5l7 7 7-7z" />
@@ -960,8 +1286,8 @@ function SectionActionButtons({
         className={`section-action-btn cache-action-btn${cacheStatus === 'cached' ? ' cached' : ''}${cacheStatus === 'partial' ? ' partial' : ''}`}
         onClick={onCacheOpen}
         disabled={cacheBusy}
-        title={cacheStatus === 'cached' ? _('cacheCachedTitle') : cacheStatus === 'partial' ? _('cachePartialTitle') : _('cachePages')}
-        aria-label={cacheStatus === 'cached' ? _('cacheCachedTitle') : cacheStatus === 'partial' ? _('cachePartialTitle') : _('cachePages')}
+        title={cacheLabel}
+        aria-label={cacheLabel}
       >
         <svg viewBox="0 0 24 24" role="presentation" focusable="false">
           {cacheStatus === 'cached' ? (
@@ -1771,8 +2097,10 @@ function App() {
   const cacheAbortRef = useRef(null);
   // Cache-button state for the current section's selected views.
   const [sectionCacheStatus, setSectionCacheStatus] = useState('none'); // 'none' | 'partial' | 'cached'
+  const [subjectCacheStatus, setSubjectCacheStatus] = useState('none');
   const cachedKeysRef = useRef(new Set());
   const [cacheManagerOpen, setCacheManagerOpen] = useState(false);
+  const [pendingDownloadScope, setPendingDownloadScope] = useState(null);
   const [remarks, setRemarks] = useState([]);
   const [pageAnnotations, setPageAnnotations] = useState([]);
   const [tool, setTool] = useState(() => {
@@ -2795,6 +3123,137 @@ function App() {
     return () => { cancelled = true; };
   }, [selectedViewTargets]);
 
+  const selectedTextbookViews = useMemo(() => {
+    const views = normalizeSelectedViewsForMaterial(materialMode, selectedViews)
+      .filter((viewId) => textbookViewRequest(viewId));
+    return views.length ? views : [VIEW_EN_STUDENT];
+  }, [materialMode, selectedViews]);
+
+  const recomputeSubjectCacheStatus = useCallback(async () => {
+    try {
+      const keys = await cacheAllKeys();
+      cachedKeysRef.current = new Set(keys);
+      const prefix = `/data/textbooks/${selectedBook}/`;
+      const subjectKeys = keys.filter((key) => String(key).includes(prefix));
+      if (!subjectKeys.length) {
+        setSubjectCacheStatus('none');
+        return;
+      }
+      const expectedBooks = new Set((structure || []).map((chapter) => String(chapter.id)));
+      const cachedBooks = new Set();
+      subjectKeys.forEach((key) => {
+        const idx = String(key).indexOf(prefix);
+        if (idx < 0) return;
+        const bookId = String(key).slice(idx + prefix.length).split('/')[0];
+        if (bookId) cachedBooks.add(bookId);
+      });
+      const allBooksCached = expectedBooks.size > 0 && [...expectedBooks].every((id) => cachedBooks.has(id));
+      setSubjectCacheStatus(allBooksCached ? 'cached' : 'partial');
+    } catch { /* keep previous status */ }
+  }, [selectedBook, structure]);
+
+  useEffect(() => {
+    recomputeSubjectCacheStatus();
+  }, [recomputeSubjectCacheStatus]);
+
+  const fetchSectionCacheUrls = useCallback(async (chapterId, fileKey, views) => {
+    const urls = [];
+    const bookParam = selectedBook ? `&book=${encodeURIComponent(selectedBook)}` : '';
+    for (const viewId of views) {
+      const request = textbookViewRequest(viewId);
+      if (!request) continue;
+      try {
+        const data = await fetchJson(
+          `api/page?chapter=${encodeURIComponent(chapterId)}&language=${request.language}&page=${encodeURIComponent(fileKey)}${bookParam}&role=${encodeURIComponent(request.role)}`
+        );
+        if (Array.isArray(data.images)) {
+          data.images.forEach((item) => {
+            const url = typeof item === 'string' ? item : item?.url;
+            if (url) urls.push(url);
+          });
+        } else if (typeof data.url === 'string' && data.url.trim()) {
+          urls.push(data.url);
+        }
+      } catch { /* skip missing views/sections */ }
+    }
+    return urls;
+  }, [selectedBook]);
+
+  const runCacheUrls = useCallback(async (cacheUrls, label) => {
+    if (!cacheUrls.length) {
+      Swal.fire({
+        icon: 'info',
+        title: _('cachePages'),
+        html: `<p>${_('nothingToCache')}</p>`,
+        confirmButtonText: 'OK',
+      });
+      return;
+    }
+    const controller = new AbortController();
+    cacheAbortRef.current = controller;
+    setCacheProgress({ total: cacheUrls.length, done: 0, stored: 0, phase: 'caching', label });
+    try {
+      await cacheUrlsToDb(cacheUrls, {
+        signal: controller.signal,
+        onProgress: (p) => setCacheProgress({ total: p.total, done: p.done, stored: p.stored, phase: 'caching', label }),
+      });
+      if (controller.signal.aborted) {
+        setCacheProgress(null);
+        recomputeCacheStatus(collectSelectedViewSources().cacheUrls);
+        recomputeSubjectCacheStatus();
+        return;
+      }
+      recomputeCacheStatus(collectSelectedViewSources().cacheUrls);
+      recomputeSubjectCacheStatus();
+      setCacheProgress((current) => (current && current.phase === 'caching'
+        ? { total: current.total, done: current.total, stored: current.stored, phase: 'done', label }
+        : current));
+      setTimeout(() => {
+        setCacheProgress((current) => (current?.phase === 'done' ? null : current));
+      }, 4000);
+    } catch (err) {
+      if (controller.signal.aborted) {
+        setCacheProgress(null);
+        recomputeCacheStatus(collectSelectedViewSources().cacheUrls);
+        recomputeSubjectCacheStatus();
+        return;
+      }
+      console.error('[cache] failed:', err);
+      setCacheProgress({ total: cacheUrls.length, done: 0, stored: 0, phase: 'error', label });
+      setTimeout(() => {
+        setCacheProgress((current) => (current?.phase === 'error' ? null : current));
+      }, 5000);
+    }
+  }, [cacheProgress, collectSelectedViewSources, recomputeCacheStatus, recomputeSubjectCacheStatus, _]);
+
+  const cacheTextbookTargets = useCallback(async (targets, label, preferCurrentUrls = false) => {
+    if (cacheProgress?.phase === 'caching') return;
+    let urls = [];
+    if (preferCurrentUrls) {
+      urls = collectSelectedViewSources().cacheUrls;
+    }
+    if (!urls.length) {
+      const controller = new AbortController();
+      cacheAbortRef.current = controller;
+      setCacheProgress({ total: 0, done: 0, stored: 0, phase: 'caching', label: `${label} (${_('cacheScanning')})` });
+      const seen = new Set();
+      for (const target of targets) {
+        if (controller.signal.aborted) {
+          setCacheProgress(null);
+          return;
+        }
+        const sectionUrls = await fetchSectionCacheUrls(target.chapterId, target.fileKey, selectedTextbookViews);
+        sectionUrls.forEach((url) => {
+          if (seen.has(url)) return;
+          seen.add(url);
+          urls.push(url);
+        });
+        setCacheProgress({ total: urls.length, done: 0, stored: 0, phase: 'caching', label: `${label} (${_('cacheScanning')})` });
+      }
+    }
+    await runCacheUrls(urls, label);
+  }, [cacheProgress, collectSelectedViewSources, fetchSectionCacheUrls, runCacheUrls, selectedTextbookViews, _]);
+
   /** Download a zip containing the selected views' PDFs (textbook + past-paper). */
   const handleDownloadSection = useCallback(async () => {
     const { downloadViews, pastPaperDownload, resourceIds } = collectSelectedViewSources();
@@ -2807,45 +3266,6 @@ function App() {
       });
       return;
     }
-    const escapeHtml = (str) => String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-    const confirmItems = [];
-    downloadViews.forEach((viewId) => {
-      const label = _(getViewLabelKey(viewId));
-      confirmItems.push(`${label} (${selectedChapter || ''} §${selectedFile || ''})`);
-    });
-    resourceIds.forEach((id) => {
-      confirmItems.push(id);
-    });
-    if (pastPaperDownload) {
-      const langLabel = (pastPaperDownload.lang || 'en').toUpperCase();
-      if (pastPaperDownload.mode === 'by-years') {
-        const types = Array.isArray(pastPaperDownload.types) && pastPaperDownload.types.length
-          ? pastPaperDownload.types
-          : [pastPaperDownload.type || 'p1'];
-        types.forEach((tp) => {
-          const typeLabel = tp === 'p1' ? _('typeP1') : tp === 'p2' ? _('typeP2') : tp === 'ans' ? _('typeAns') : tp === 'per' ? _('typePer') : tp;
-          confirmItems.push(`${_('viewPastPaper')} (${pastPaperDownload.year} · ${langLabel} · ${typeLabel})`);
-        });
-      } else if (Array.isArray(pastPaperDownload.topics) && pastPaperDownload.topics.length) {
-        pastPaperDownload.topics.forEach(({ topic, paper }) => {
-          confirmItems.push(`${_('viewPastPaper')} (${paper ? `P${paper} · ` : ''}${topic} · ${langLabel})`);
-        });
-      } else {
-        confirmItems.push(`${_('viewPastPaper')} (${pastPaperDownload.paper ? `P${pastPaperDownload.paper} · ` : ''}${pastPaperDownload.topic || ''} · ${langLabel})`);
-      }
-    }
-    const itemsHtml = confirmItems.map((item) => `<li>${escapeHtml(item)}</li>`).join('');
-    const confirmResult = await Swal.fire({
-      icon: 'question',
-      title: _('confirmDownloadTitle'),
-      html: `<p style="margin-bottom:8px">${_('confirmDownloadMessage')}</p><ul style="text-align:left;margin:0 auto;padding-left:20px;max-width:360px">${itemsHtml}</ul>`,
-      showCancelButton: true,
-      confirmButtonText: _('downloadDocument'),
-      cancelButtonText: _('cancel'),
-      reverseButtons: true,
-      focusConfirm: true,
-    });
-    if (!confirmResult.isConfirmed) return;
 
     setDownloadBusy(true);
     setDownloadProgress({ total: 0, received: 0, phase: 'downloading' });
@@ -2950,56 +3370,128 @@ function App() {
     }
   }, [selectedBook, selectedChapter, selectedFile, collectSelectedViewSources, _]);
 
-  /** Download every page image of the selected views into IndexedDB. */
-  const handleCacheSection = useCallback(async () => {
-    const { cacheUrls } = collectSelectedViewSources();
-    if (!cacheUrls.length) {
+  const handleDownloadSubject = useCallback(async () => {
+    const targets = flattenCacheTargets(structure);
+    if (!targets.length) {
       Swal.fire({
         icon: 'info',
-        title: _('cachePages'),
+        title: _('downloadFailed'),
         html: `<p>${_('nothingToCache')}</p>`,
         confirmButtonText: 'OK',
       });
       return;
     }
-    // Already caching — ignore repeat clicks.
-    if (cacheProgress?.phase === 'caching') return;
-    const controller = new AbortController();
-    cacheAbortRef.current = controller;
-    setCacheProgress({ total: cacheUrls.length, done: 0, stored: 0, phase: 'caching' });
+    setDownloadBusy(true);
+    setDownloadProgress({ total: targets.length, received: 0, phase: 'downloading' });
     try {
-      await cacheUrlsToDb(cacheUrls, {
-        signal: controller.signal,
-        onProgress: (p) => setCacheProgress({ total: p.total, done: p.done, stored: p.stored, phase: 'caching' }),
-      });
-      if (controller.signal.aborted) {
-        setCacheProgress(null);
-        recomputeCacheStatus(cacheUrls);
-        return;
+      const merged = [];
+      const seenNames = new Set();
+      for (let i = 0; i < targets.length; i += 1) {
+        const item = targets[i];
+        setDownloadProgress({ total: targets.length, received: i, phase: 'downloading' });
+        const params = new URLSearchParams();
+        params.set('book', selectedBook || '');
+        params.set('chapter', item.chapterId);
+        params.set('section', String(item.fileKey));
+        params.set('views', selectedTextbookViews.join(','));
+        try {
+          const response = await fetch(`api/section-pdfs.zip?${params.toString()}`);
+          if (!response.ok) continue;
+          const buffer = await response.arrayBuffer();
+          extractStoredEntries(buffer).forEach((entry) => {
+            const finalName = `${item.chapterId}/${entry.name}`;
+            if (seenNames.has(finalName)) return;
+            seenNames.add(finalName);
+            merged.push({ name: finalName, data: entry.data });
+          });
+        } catch { /* skip sections without PDFs */ }
       }
-      // Refresh the cached indicator — the section is now fully cached
-      // (the button icon switches to the filled/checked state).
-      recomputeCacheStatus(cacheUrls);
-      setCacheProgress((current) => (current && current.phase === 'caching'
-        ? { total: current.total, done: current.total, stored: current.stored, phase: 'done' }
-        : current));
-      // Let the "done" state linger briefly, then clear.
+      if (!merged.length) {
+        throw new Error(_('nothingToCache'));
+      }
+      const blob = buildStoredZip(merged);
+      const objectUrl = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = objectUrl;
+      anchor.download = `${selectedBook || 'subject'}-pdfs.zip`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 30000);
+      setDownloadProgress({ total: targets.length, received: targets.length, phase: 'done' });
       setTimeout(() => {
-        setCacheProgress((current) => (current?.phase === 'done' ? null : current));
+        setDownloadProgress((current) => (current?.phase === 'done' ? null : current));
       }, 4000);
     } catch (err) {
-      if (controller.signal.aborted) {
-        setCacheProgress(null);
-        recomputeCacheStatus(cacheUrls);
-        return;
-      }
-      console.error('[cache] failed:', err);
-      setCacheProgress({ total: cacheUrls.length, done: 0, stored: 0, phase: 'error' });
+      console.error('[download] subject failed:', err);
+      setDownloadProgress((current) => ({
+        total: current?.total || 0,
+        received: current?.received || 0,
+        phase: 'error',
+      }));
       setTimeout(() => {
-        setCacheProgress((current) => (current?.phase === 'error' ? null : current));
-      }, 5000);
+        setDownloadProgress((current) => (current?.phase === 'error' ? null : current));
+      }, 4000);
+      Swal.fire({
+        icon: 'error',
+        title: _('downloadFailed'),
+        html: `<p>${String(err?.message || err).replace(/</g, '&lt;')}</p>`,
+        confirmButtonText: 'OK',
+      });
+    } finally {
+      setDownloadBusy(false);
     }
-  }, [collectSelectedViewSources, cacheProgress, recomputeCacheStatus, _]);
+  }, [selectedBook, selectedTextbookViews, structure, _]);
+
+  const handleRequestDownload = useCallback((scope) => {
+    if (downloadBusy || downloadProgress?.phase === 'downloading') return;
+    setPendingDownloadScope(scope);
+  }, [downloadBusy, downloadProgress]);
+
+  const handleConfirmDownload = useCallback(async () => {
+    const scope = pendingDownloadScope;
+    setPendingDownloadScope(null);
+    if (scope === 'subject') {
+      await handleDownloadSubject();
+      return;
+    }
+    await handleDownloadSection();
+  }, [pendingDownloadScope, handleDownloadSubject, handleDownloadSection]);
+
+  /** Download every page image of the selected views into IndexedDB. */
+  const handleCacheSection = useCallback(async () => {
+    if (cacheProgress?.phase === 'caching') return;
+    const { cacheUrls } = collectSelectedViewSources();
+    const label = `${String(selectedChapter || '').toUpperCase()} §${selectedFile || ''}`;
+    await runCacheUrls(cacheUrls, label);
+  }, [collectSelectedViewSources, runCacheUrls, selectedChapter, selectedFile, cacheProgress]);
+
+  const handleCacheSubject = useCallback(async () => {
+    const first = structure[0]?.id;
+    const last = structure[structure.length - 1]?.id;
+    if (!first || !last) return;
+    const targets = cacheTargetsInRange(structure, first, null, last, null);
+    await cacheTextbookTargets(targets, getSubjectLabel(selectedBook, uiLanguage));
+  }, [structure, cacheTextbookTargets, selectedBook, uiLanguage]);
+
+  const handleCacheBookRange = useCallback(async (fromChapterId, toChapterId) => {
+    const targets = cacheTargetsInRange(structure, fromChapterId, null, toChapterId, null);
+    const label = fromChapterId === toChapterId
+      ? String(fromChapterId || '').toUpperCase()
+      : `${String(fromChapterId || '').toUpperCase()}–${String(toChapterId || '').toUpperCase()}`;
+    await cacheTextbookTargets(targets, label);
+  }, [structure, cacheTextbookTargets]);
+
+  const handleCacheSectionRange = useCallback(async (fromChapterId, fromFileKey, toChapterId, toFileKey) => {
+    const targets = cacheTargetsInRange(structure, fromChapterId, fromFileKey, toChapterId, toFileKey);
+    const isCurrentOnly = targets.length === 1
+      && targets[0].chapterId === selectedChapter
+      && String(targets[0].fileKey) === String(selectedFile);
+    const label = targets.length === 1
+      ? `${String(targets[0].chapterId).toUpperCase()} §${targets[0].fileKey}`
+      : `${String(fromChapterId || '').toUpperCase()} §${fromFileKey} – ${String(toChapterId || '').toUpperCase()} §${toFileKey}`;
+    await cacheTextbookTargets(targets, label, isCurrentOnly);
+  }, [structure, cacheTextbookTargets, selectedChapter, selectedFile]);
 
   /** Stop an in-flight caching run. */
   const handleCacheStop = useCallback(() => {
@@ -10831,11 +11323,24 @@ function App() {
           </div>
         )}
         <label>
-          <span className="sidebar-label-icon">
-            <svg viewBox="0 0 24 24" role="presentation" focusable="false">
-              <path d="M4 5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5zm2 0v14h12V5H6zm2 2h8v2H8V7zm0 4h8v2H8v-2zm0 4h5v2H8v-2z" />
-            </svg>
-            {_('subject')}
+          <span className="sidebar-label-row">
+            <span className="sidebar-label-icon">
+              <svg viewBox="0 0 24 24" role="presentation" focusable="false">
+                <path d="M4 5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5zm2 0v14h12V5H6zm2 2h8v2H8V7zm0 4h8v2H8v-2zm0 4h5v2H8v-2z" />
+              </svg>
+              {_('subject')}
+            </span>
+            <SectionActionButtons
+              language={uiLanguage}
+              downloadBusy={downloadBusy}
+              downloadDisabled={!selectedBook || !structure.length}
+              cacheStatus={subjectCacheStatus}
+              cacheBusy={cacheProgress?.phase === 'caching'}
+              onDownload={() => handleRequestDownload('subject')}
+              onCacheOpen={handleOpenCacheManager}
+              downloadLabelKey="downloadSubject"
+              cacheLabelKey="cacheSubject"
+            />
           </span>
           <div className="toggle-group subject-toggle-group">
             {subjectToggleOptions.map((item) => (
@@ -10995,22 +11500,11 @@ function App() {
 
         {!sidebarCollapsed && materialMode === MATERIAL_TEXTBOOK && sectionOptionsCount > 0 && !(selectedBook === 'physics-oup' && physicsChapterOptions.length > 0) && (
           <label>
-            <span className="sidebar-label-row">
-              <span className="sidebar-label-icon">
-                <svg viewBox="0 0 24 24" role="presentation" focusable="false">
-                  <path d="M4 4h16v3H4V4zm0 6h16v3H4v-3zm0 6h16v3H4v-3z" />
-                </svg>
-                {_('bookSection')}
-              </span>
-              <SectionActionButtons
-                language={uiLanguage}
-                downloadBusy={downloadBusy}
-                downloadDisabled={!selectedBook || !selectedChapter}
-                cacheStatus={sectionCacheStatus}
-                cacheBusy={cacheProgress?.phase === 'caching'}
-                onDownload={handleDownloadSection}
-                onCacheOpen={handleOpenCacheManager}
-              />
+            <span className="sidebar-label-icon">
+              <svg viewBox="0 0 24 24" role="presentation" focusable="false">
+                <path d="M4 4h16v3H4V4zm0 6h16v3H4v-3zm0 6h16v3H4v-3z" />
+              </svg>
+              {_('bookSection')}
             </span>
             <div className="selector-stepper-row" data-autocomplete-id="section-combined">
               <button type="button" className="selector-stepper-btn" onClick={() => {
@@ -11170,8 +11664,9 @@ function App() {
                     downloadDisabled={false}
                     cacheStatus={sectionCacheStatus}
                     cacheBusy={cacheProgress?.phase === 'caching'}
-                    onDownload={handleDownloadSection}
+                    onDownload={() => handleRequestDownload('section')}
                     onCacheOpen={handleOpenCacheManager}
+                    downloadLabelKey="downloadSection"
                   />
                 </span>
               </label>
@@ -11331,8 +11826,9 @@ function App() {
                     downloadDisabled={false}
                     cacheStatus={sectionCacheStatus}
                     cacheBusy={cacheProgress?.phase === 'caching'}
-                    onDownload={handleDownloadSection}
+                    onDownload={() => handleRequestDownload('section')}
                     onCacheOpen={handleOpenCacheManager}
+                    downloadLabelKey="downloadSection"
                   />
                 </span>
               </label>
@@ -13164,7 +13660,7 @@ function App() {
           </svg>
           <div className="cache-toast-body">
             <span className="cache-toast-title">
-              {cacheProgress.phase === 'caching' && _('caching')}
+              {cacheProgress.phase === 'caching' && (cacheProgress.label ? `${_('caching')} ${cacheProgress.label}` : _('caching'))}
               {cacheProgress.phase === 'done' && _('cacheDone').replace('{count}', String(cacheProgress.done))}
               {cacheProgress.phase === 'error' && _('cacheFailed')}
             </span>
@@ -13227,11 +13723,46 @@ function App() {
 
       <CacheManagerModal
         open={cacheManagerOpen}
-        onClose={() => { setCacheManagerOpen(false); recomputeCacheStatus(collectSelectedViewSources().cacheUrls); }}
-        onAddCurrent={handleCacheSection}
-        addCurrentDisabled={!selectedBook || !selectedChapter}
-        addCurrentBusy={cacheProgress?.phase === 'caching'}
+        onClose={() => {
+          setCacheManagerOpen(false);
+          recomputeCacheStatus(collectSelectedViewSources().cacheUrls);
+          recomputeSubjectCacheStatus();
+        }}
         language={uiLanguage}
+        structure={structure}
+        selectedChapter={selectedChapter}
+        selectedFile={selectedFile}
+        subjectLabel={getSubjectLabel(selectedBook, uiLanguage)}
+        cacheProgress={cacheProgress}
+        onCancelCache={handleCacheStop}
+        onCacheSubject={handleCacheSubject}
+        onCacheBookRange={handleCacheBookRange}
+        onCacheSectionRange={handleCacheSectionRange}
+        onCacheCurrent={handleCacheSection}
+        showCacheCurrent={materialMode === MATERIAL_PP_TOPICS || materialMode === MATERIAL_PP_YEARS}
+        onCacheChanged={() => {
+          recomputeCacheStatus(collectSelectedViewSources().cacheUrls);
+          recomputeSubjectCacheStatus();
+        }}
+      />
+      <DownloadConfirmModal
+        open={Boolean(pendingDownloadScope)}
+        language={uiLanguage}
+        scope={pendingDownloadScope || 'subject'}
+        subjectLabel={getSubjectLabel(selectedBook, uiLanguage)}
+        bookCount={structure.length}
+        sectionCount={flattenCacheTargets(structure).length}
+        selectedChapter={selectedChapter}
+        selectedFile={selectedFile}
+        viewLabels={(pendingDownloadScope === 'subject' ? selectedTextbookViews : collectSelectedViewSources().downloadViews).map((viewId) => _(getViewLabelKey(viewId)))}
+        extraItems={pendingDownloadScope === 'section' ? (() => {
+          const { pastPaperDownload, resourceIds } = collectSelectedViewSources();
+          const items = [...(resourceIds || [])];
+          if (pastPaperDownload) items.push(_('viewPastPaper'));
+          return items;
+        })() : []}
+        onCancel={() => setPendingDownloadScope(null)}
+        onConfirm={handleConfirmDownload}
       />
 
     </div>

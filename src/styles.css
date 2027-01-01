@@ -1311,11 +1311,167 @@ button, input, select {
   box-shadow: 0 12px 48px rgba(18, 50, 74, 0.28);
   width: 100%;
   max-width: 640px;
-  max-height: 80vh;
+  max-height: 90vh;
   display: flex;
   flex-direction: column;
   overflow: hidden;
 }
+
+.cache-mgr-body {
+  overflow-y: auto;
+  flex: 1;
+  min-height: 0;
+  padding: 14px 20px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cache-mgr-scope-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  width: 100%;
+  min-height: 52px;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 10px;
+  background: #1f4d6c;
+  color: #fff;
+  cursor: pointer;
+}
+
+.cache-mgr-scope-btn:hover:not(:disabled) { background: #183d56; }
+.cache-mgr-scope-btn:disabled { opacity: 0.5; cursor: default; }
+.cache-mgr-scope-title { font-size: 0.86rem; font-weight: 700; }
+.cache-mgr-scope-sub { font-size: 0.74rem; opacity: 0.85; }
+
+.cache-mgr-range-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 10px;
+  background: #f4f7fa;
+}
+
+.cache-mgr-range-title {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #1f4d6c;
+}
+
+.cache-mgr-range-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cache-mgr-range-row label {
+  width: 42px;
+  flex-shrink: 0;
+  font-size: 0.76rem;
+  color: #5d7184;
+}
+
+.cache-mgr-range-row select {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  border: 1px solid #c9d7e3;
+  border-radius: 8px;
+  background: #fff;
+  color: #12324a;
+  padding: 0 8px;
+  font-size: 0.8rem;
+}
+
+.cache-mgr-range-btn {
+  width: 100%;
+  min-height: 32px;
+  border: none;
+  border-radius: 8px;
+  background: #1f4d6c;
+  color: #fff;
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.cache-mgr-range-btn:hover:not(:disabled) { background: #183d56; }
+.cache-mgr-range-btn:disabled { opacity: 0.5; cursor: default; }
+
+.cache-mgr-progress {
+  padding: 10px;
+  border-radius: 8px;
+  background: #e8f0fe;
+}
+
+.cache-mgr-progress-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #1f4d6c;
+}
+
+.cache-mgr-progress-cancel {
+  border: 1px solid #c9d7e3;
+  border-radius: 6px;
+  background: #fff;
+  color: #1f4d6c;
+  font-size: 0.74rem;
+  padding: 2px 8px;
+  cursor: pointer;
+}
+
+.cache-mgr-clear-btn {
+  padding: 6px 14px;
+  border: 1px solid #e0b4b4;
+  border-radius: 8px;
+  background: #fff5f5;
+  color: #a33b3b;
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+
+.cache-mgr-clear-btn:hover:not(:disabled) { background: #fde8e8; }
+.cache-mgr-clear-btn:disabled { opacity: 0.5; cursor: default; }
+
+.download-confirm-dialog {
+  max-width: 440px;
+}
+
+.download-confirm-body {
+  padding: 16px 20px 8px;
+}
+
+.download-confirm-card {
+  padding: 12px;
+  border-radius: 10px;
+  background: #f4f7fa;
+}
+
+.download-confirm-target {
+  margin: 0 0 8px;
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: #12324a;
+}
+
+.download-confirm-meta,
+.download-confirm-warning {
+  margin: 0 0 6px;
+  font-size: 0.78rem;
+  color: #5d7184;
+}
+
+.download-confirm-warning { margin-bottom: 0; }
 
 .cache-mgr-header {
   display: flex;
@@ -1366,8 +1522,9 @@ button, input, select {
 
 .cache-mgr-table-wrap {
   overflow-y: auto;
-  flex: 1;
-  min-height: 0;
+  flex: none;
+  min-height: 120px;
+  max-height: 220px;
 }
 
 .cache-mgr-table {
@@ -1435,7 +1592,7 @@ button, input, select {
 .cache-mgr-footer {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: space-between;
   gap: 10px;
   padding: 12px 20px;
   border-top: 1px solid #e3ecf3;
@@ -1497,6 +1654,22 @@ button, input, select {
 :root.dark .cache-mgr-add-btn:hover:not(:disabled) { background: #2e4052; }
 :root.dark .cache-mgr-close-btn { background: #23303d; border-color: #3b4c5c; color: #cfe0ee; }
 :root.dark .cache-mgr-close-btn:hover { background: #2e4052; }
+:root.dark .cache-mgr-range-card,
+:root.dark .download-confirm-card { background: #1f2d3a; }
+:root.dark .cache-mgr-range-title,
+:root.dark .cache-mgr-progress-row { color: #cfe0ee; }
+:root.dark .cache-mgr-range-row label,
+:root.dark .download-confirm-meta,
+:root.dark .download-confirm-warning { color: #93a7b8; }
+:root.dark .cache-mgr-range-row select {
+  background: #23303d;
+  border-color: #3b4c5c;
+  color: #d8e6f2;
+}
+:root.dark .cache-mgr-progress { background: #24384a; }
+:root.dark .cache-mgr-progress-cancel { background: #23303d; border-color: #3b4c5c; color: #cfe0ee; }
+:root.dark .cache-mgr-clear-btn { background: #3a2020; border-color: #8a4a4a; color: #f0b4b4; }
+:root.dark .download-confirm-target { color: #d8e6f2; }
 
 /* ── Sidebar toggles ────────────────────────────────────── */
 

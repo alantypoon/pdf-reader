@@ -1,0 +1,254 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 60;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		MACSRC000000000000000001 /* Sources/PDFReaderMac/PDFReaderMacApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = MACREF000000000000000001 /* Sources/PDFReaderMac/PDFReaderMacApp.swift */; };
+		MACSRC000000000000000002 /* Sources/PDFReaderMac/MacPdfPaneView.swift in Sources */ = {isa = PBXBuildFile; fileRef = MACREF000000000000000002 /* Sources/PDFReaderMac/MacPdfPaneView.swift */; };
+		MACSRC000000000000000003 /* Sources/PDFReaderMac/MacNativePageScrollView.swift in Sources */ = {isa = PBXBuildFile; fileRef = MACREF000000000000000003 /* Sources/PDFReaderMac/MacNativePageScrollView.swift */; };
+		MACSRC000000000000000004 /* Sources/PDFReaderMac/MacAnnotationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = MACREF000000000000000004 /* Sources/PDFReaderMac/MacAnnotationView.swift */; };
+		MACFWK000000000000000001 /* PDFReaderCore in Frameworks */ = {isa = PBXBuildFile; productRef = MACPKG000000000000000001 /* PDFReaderCore */; };
+		MACFWK000000000000000002 /* PDFReaderSharedUI in Frameworks */ = {isa = PBXBuildFile; productRef = MACPKG000000000000000002 /* PDFReaderSharedUI */; };
+		MACRES000000000000000001 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = MACREF000000000000000011 /* Assets.xcassets */; };
+		MACRES000000000000000002 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = MACREF000000000000000013 /* PrivacyInfo.xcprivacy */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		MACREF000000000000000001 /* Sources/PDFReaderMac/PDFReaderMacApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/PDFReaderMac/PDFReaderMacApp.swift; sourceTree = "<group>"; };
+		MACREF000000000000000002 /* Sources/PDFReaderMac/MacPdfPaneView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/PDFReaderMac/MacPdfPaneView.swift; sourceTree = "<group>"; };
+		MACREF000000000000000003 /* Sources/PDFReaderMac/MacNativePageScrollView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/PDFReaderMac/MacNativePageScrollView.swift; sourceTree = "<group>"; };
+		MACREF000000000000000004 /* Sources/PDFReaderMac/MacAnnotationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/PDFReaderMac/MacAnnotationView.swift; sourceTree = "<group>"; };
+		MACREF000000000000000010 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		MACREF000000000000000011 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		MACREF000000000000000012 /* PDFReaderMac.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = PDFReaderMac.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		MACREF000000000000000013 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		MACREF000000000000000014 /* PDFReaderMac.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = PDFReaderMac.entitlements; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		MACFRM000000000000000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				MACFWK000000000000000001 /* PDFReaderCore in Frameworks */,
+				MACFWK000000000000000002 /* PDFReaderSharedUI in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		MACGRP000000000000000001 = {
+			isa = PBXGroup;
+			children = (
+				MACREF000000000000000001 /* Sources/PDFReaderMac/PDFReaderMacApp.swift */,
+				MACREF000000000000000002 /* Sources/PDFReaderMac/MacPdfPaneView.swift */,
+				MACREF000000000000000003 /* Sources/PDFReaderMac/MacNativePageScrollView.swift */,
+				MACREF000000000000000004 /* Sources/PDFReaderMac/MacAnnotationView.swift */,
+				MACREF000000000000000010 /* Info.plist */,
+				MACREF000000000000000011 /* Assets.xcassets */,
+				MACREF000000000000000013 /* PrivacyInfo.xcprivacy */,
+				MACREF000000000000000014 /* PDFReaderMac.entitlements */,
+				MACGRP000000000000000002 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		MACGRP000000000000000002 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				MACREF000000000000000012 /* PDFReaderMac.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		MACTGT000000000000000001 /* PDFReaderMac */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = MACCFG000000000000000001 /* Build configuration list for PBXNativeTarget "PDFReaderMac" */;
+			buildPhases = (
+				MACSRC000000000000000010 /* Sources */,
+				MACFRM000000000000000001 /* Frameworks */,
+				MACRES000000000000000010 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = PDFReaderMac;
+			packageProductDependencies = (
+				MACPKG000000000000000001 /* PDFReaderCore */,
+				MACPKG000000000000000002 /* PDFReaderSharedUI */,
+			);
+			productName = PDFReaderMac;
+			productReference = MACREF000000000000000012 /* PDFReaderMac.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		MACPRJ000000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				LastUpgradeCheck = 2700;
+				TargetAttributes = {
+					MACTGT000000000000000001 = {
+						DevelopmentTeam = N8PHBY48Y9;
+					};
+				};
+			};
+			buildConfigurationList = MACCFG000000000000000002 /* Build configuration list for PBXProject "PDFReaderMac" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = MACGRP000000000000000001;
+			packageReferences = (
+				MACPKG000000000000000003 /* XCLocalSwiftPackageReference "." */,
+			);
+			productRefGroup = MACGRP000000000000000002 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				MACTGT000000000000000001 /* PDFReaderMac */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		MACRES000000000000000010 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				MACRES000000000000000001 /* Assets.xcassets in Resources */,
+				MACRES000000000000000002 /* PrivacyInfo.xcprivacy in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		MACSRC000000000000000010 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				MACSRC000000000000000001 /* Sources/PDFReaderMac/PDFReaderMacApp.swift in Sources */,
+				MACSRC000000000000000002 /* Sources/PDFReaderMac/MacPdfPaneView.swift in Sources */,
+				MACSRC000000000000000003 /* Sources/PDFReaderMac/MacNativePageScrollView.swift in Sources */,
+				MACSRC000000000000000004 /* Sources/PDFReaderMac/MacAnnotationView.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		MACCFG000000000000000011 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		MACCFG000000000000000012 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		MACCFG000000000000000013 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = PDFReaderMac.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 11;
+				DEVELOPMENT_TEAM = N8PHBY48Y9;
+				ENABLE_APP_SANDBOX = YES;
+				INFOPLIST_FILE = Info.plist;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "io.dedyn.ai-edu.pdfreader.mac";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		MACCFG000000000000000014 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = PDFReaderMac.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 11;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEVELOPMENT_TEAM = N8PHBY48Y9;
+				ENABLE_APP_SANDBOX = YES;
+				INFOPLIST_FILE = Info.plist;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "io.dedyn.ai-edu.pdfreader.mac";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		MACCFG000000000000000001 /* Build configuration list for PBXNativeTarget "PDFReaderMac" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				MACCFG000000000000000013 /* Debug */,
+				MACCFG000000000000000014 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		MACCFG000000000000000002 /* Build configuration list for PBXProject "PDFReaderMac" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				MACCFG000000000000000011 /* Debug */,
+				MACCFG000000000000000012 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		MACPKG000000000000000003 /* XCLocalSwiftPackageReference "." */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = .;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		MACPKG000000000000000001 /* PDFReaderCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = MACPKG000000000000000003 /* XCLocalSwiftPackageReference "." */;
+			productName = PDFReaderCore;
+		};
+		MACPKG000000000000000002 /* PDFReaderSharedUI */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = MACPKG000000000000000003 /* XCLocalSwiftPackageReference "." */;
+			productName = PDFReaderSharedUI;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = MACPRJ000000000000000001 /* Project object */;
+}

@@ -1,4 +1,0 @@
-module PDFReaderSharedUI {
-header "PDFReaderSharedUI-Swift.h"
-export *
-}
