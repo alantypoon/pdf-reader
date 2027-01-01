@@ -1385,27 +1385,32 @@ app.get('/api/section-pdfs.zip', asyncRoute(async (request, response) => {
       }
     } else if (ppMode === 'by-years') {
       const safeYear = sanitizePastPaperPathPart(request.query.ppYear);
-      const safeType = sanitizePastPaperPathPart(request.query.ppType, 'p1');
-      pdfDir = path.join(PATH_PASTPAPERS, ppSubject, 'by-years', ppLang, safeYear);
-      pdfId = safeType;
-      zipLabel = `pp-${ppSubject}-${safeYear}-${safeType}-${ppLang}`;
-    } else {
-      console.log(`[section-pdfs]   past-paper: unknown mode "${ppMode}"`);
-    }
-    if (pdfDir && pdfId) {
-      const pdfPath = await findSectionPdf(pdfDir, pdfId);
-      if (!pdfPath) {
-        console.log(`[section-pdfs]   past-paper: no PDF found in ${pdfDir} for "${pdfId}"`);
-      } else {
+      const rawTypes = [].concat(request.query.ppType ?? []);
+      const safeTypes = rawTypes.map((tp) => sanitizePastPaperPathPart(tp)).filter(Boolean);
+      if (!safeTypes.length) safeTypes.push('p1');
+      const yearDir = path.join(PATH_PASTPAPERS, ppSubject, 'by-years', ppLang, safeYear);
+      for (const safeType of safeTypes) {
+        const pdfPath = await findSectionPdf(yearDir, safeType);
+        if (!pdfPath) {
+          console.log(`[section-pdfs]   past-paper: no PDF found in ${yearDir} for "${safeType}"`);
+          continue;
+        }
         try {
           const data = await fs.readFile(pdfPath);
-          files.push({ name: `${zipLabel}.pdf`, data });
+          const itemLabel = `pp-${ppSubject}-${safeYear}-${safeType}-${ppLang}`;
+          files.push({ name: `${itemLabel}.pdf`, data });
           console.log(`[section-pdfs]   past-paper: ${path.basename(pdfPath)} (${Math.round(data.length / 1024)} KB)`);
-          if (!includeTextbook) downloadName = `${zipLabel}.zip`;
+          if (!includeTextbook) {
+            downloadName = safeTypes.length === 1
+              ? `${itemLabel}.zip`
+              : `pp-${ppSubject}-${safeYear}-${safeTypes.join('-')}-${ppLang}.zip`;
+          }
         } catch (err) {
           console.warn(`[section-pdfs]   past-paper: failed to read ${pdfPath}: ${err.message}`);
         }
       }
+    } else {
+      console.log(`[section-pdfs]   past-paper: unknown mode "${ppMode}"`);
     }
   }
 

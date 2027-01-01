@@ -1,0 +1,27 @@
+{
+  "object" : {
+    "artifacts" : [
+
+    ],
+    "dependencies" : [
+      {
+        "basedOn" : null,
+        "packageRef" : {
+          "identity" : "apple",
+          "kind" : "fileSystem",
+          "location" : "/var/www/html/pdf-reader/apple",
+          "name" : "PDFReaderApple"
+        },
+        "state" : {
+          "name" : "fileSystem",
+          "path" : "/var/www/html/pdf-reader/apple"
+        },
+        "subpath" : "apple"
+      }
+    ],
+    "prebuilts" : [
+
+    ]
+  },
+  "version" : 7
+}

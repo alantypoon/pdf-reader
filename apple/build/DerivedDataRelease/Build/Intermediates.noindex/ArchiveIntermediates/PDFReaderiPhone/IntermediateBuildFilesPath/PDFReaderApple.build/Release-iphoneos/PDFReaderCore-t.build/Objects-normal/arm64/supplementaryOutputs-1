@@ -1,0 +1,12 @@
+{
+  "/private/var/www/html/pdf-reader/apple/Sources/PDFReaderCore/APIClient.swift" : {
+    "abi-baseline-json" : "/var/www/html/pdf-reader/apple/build/DerivedDataRelease/Build/Intermediates.noindex/ArchiveIntermediates/PDFReaderiPhone/IntermediateBuildFilesPath/PDFReaderApple.build/Release-iphoneos/PDFReaderCore-t.build/Objects-normal/arm64/PDFReaderCore.abi.json",
+    "const-values" : "/var/www/html/pdf-reader/apple/build/DerivedDataRelease/Build/Intermediates.noindex/ArchiveIntermediates/PDFReaderiPhone/IntermediateBuildFilesPath/PDFReaderApple.build/Release-iphoneos/PDFReaderCore-t.build/Objects-normal/arm64/PDFReaderCore-primary.swiftconstvalues",
+    "dependencies" : "/var/www/html/pdf-reader/apple/build/DerivedDataRelease/Build/Intermediates.noindex/ArchiveIntermediates/PDFReaderiPhone/IntermediateBuildFilesPath/PDFReaderApple.build/Release-iphoneos/PDFReaderCore-t.build/Objects-normal/arm64/PDFReaderCore-primary.d",
+    "diagnostics" : "/var/www/html/pdf-reader/apple/build/DerivedDataRelease/Build/Intermediates.noindex/ArchiveIntermediates/PDFReaderiPhone/IntermediateBuildFilesPath/PDFReaderApple.build/Release-iphoneos/PDFReaderCore-t.build/Objects-normal/arm64/PDFReaderCore-primary.dia",
+    "objc-header" : "/var/www/html/pdf-reader/apple/build/DerivedDataRelease/Build/Intermediates.noindex/ArchiveIntermediates/PDFReaderiPhone/IntermediateBuildFilesPath/PDFReaderApple.build/Release-iphoneos/PDFReaderCore-t.build/Objects-normal/arm64/PDFReaderCore-Swift.h",
+    "swiftdoc" : "/var/www/html/pdf-reader/apple/build/DerivedDataRelease/Build/Intermediates.noindex/ArchiveIntermediates/PDFReaderiPhone/IntermediateBuildFilesPath/PDFReaderApple.build/Release-iphoneos/PDFReaderCore-t.build/Objects-normal/arm64/PDFReaderCore.swiftdoc",
+    "swiftmodule" : "/var/www/html/pdf-reader/apple/build/DerivedDataRelease/Build/Intermediates.noindex/ArchiveIntermediates/PDFReaderiPhone/IntermediateBuildFilesPath/PDFReaderApple.build/Release-iphoneos/PDFReaderCore-t.build/Objects-normal/arm64/PDFReaderCore.swiftmodule",
+    "swiftsourceinfo" : "/var/www/html/pdf-reader/apple/build/DerivedDataRelease/Build/Intermediates.noindex/ArchiveIntermediates/PDFReaderiPhone/IntermediateBuildFilesPath/PDFReaderApple.build/Release-iphoneos/PDFReaderCore-t.build/Objects-normal/arm64/PDFReaderCore.swiftsourceinfo"
+  }
+}

@@ -1,0 +1,56 @@
+{
+  "" : {
+    "const-values" : "/var/www/html/pdf-reader/apple/build/DerivedDataRelease/Build/Intermediates.noindex/PDFReaderApple.build/Release-iphoneos/PDFReaderCore-t.build/Objects-normal/arm64/PDFReaderCore-primary.swiftconstvalues",
+    "dependencies" : "/var/www/html/pdf-reader/apple/build/DerivedDataRelease/Build/Intermediates.noindex/PDFReaderApple.build/Release-iphoneos/PDFReaderCore-t.build/Objects-normal/arm64/PDFReaderCore-primary.d",
+    "diagnostics" : "/var/www/html/pdf-reader/apple/build/DerivedDataRelease/Build/Intermediates.noindex/PDFReaderApple.build/Release-iphoneos/PDFReaderCore-t.build/Objects-normal/arm64/PDFReaderCore-primary.dia",
+    "emit-module-dependencies" : "/var/www/html/pdf-reader/apple/build/DerivedDataRelease/Build/Intermediates.noindex/PDFReaderApple.build/Release-iphoneos/PDFReaderCore-t.build/Objects-normal/arm64/PDFReaderCore-primary-emit-module.d",
+    "emit-module-diagnostics" : "/var/www/html/pdf-reader/apple/build/DerivedDataRelease/Build/Intermediates.noindex/PDFReaderApple.build/Release-iphoneos/PDFReaderCore-t.build/Objects-normal/arm64/PDFReaderCore-primary-emit-module.dia",
+    "pch" : "/var/www/html/pdf-reader/apple/build/DerivedDataRelease/Build/Intermediates.noindex/PDFReaderApple.build/Release-iphoneos/PDFReaderCore-t.build/Objects-normal/arm64/PDFReaderCore-primary-Bridging-header.pch",
+    "swift-dependencies" : "/var/www/html/pdf-reader/apple/build/DerivedDataRelease/Build/Intermediates.noindex/PDFReaderApple.build/Release-iphoneos/PDFReaderCore-t.build/Objects-normal/arm64/PDFReaderCore-primary.swiftdeps"
+  },
+  "/private/var/www/html/pdf-reader/apple/Sources/PDFReaderCore/APIClient.swift" : {
+    "index-unit-output-path" : "/PDFReaderApple.build/Release-iphoneos/PDFReaderCore-t.build/Objects-normal/arm64/APIClient.o",
+    "llvm-bc" : "/var/www/html/pdf-reader/apple/build/DerivedDataRelease/Build/Intermediates.noindex/PDFReaderApple.build/Release-iphoneos/PDFReaderCore-t.build/Objects-normal/arm64/APIClient.bc",
+    "object" : "/var/www/html/pdf-reader/apple/build/DerivedDataRelease/Build/Intermediates.noindex/PDFReaderApple.build/Release-iphoneos/PDFReaderCore-t.build/Objects-normal/arm64/APIClient.o"
+  },
+  "/private/var/www/html/pdf-reader/apple/Sources/PDFReaderCore/AnnotationQueue.swift" : {
+    "index-unit-output-path" : "/PDFReaderApple.build/Release-iphoneos/PDFReaderCore-t.build/Objects-normal/arm64/AnnotationQueue.o",
+    "llvm-bc" : "/var/www/html/pdf-reader/apple/build/DerivedDataRelease/Build/Intermediates.noindex/PDFReaderApple.build/Release-iphoneos/PDFReaderCore-t.build/Objects-normal/arm64/AnnotationQueue.bc",
+    "object" : "/var/www/html/pdf-reader/apple/build/DerivedDataRelease/Build/Intermediates.noindex/PDFReaderApple.build/Release-iphoneos/PDFReaderCore-t.build/Objects-normal/arm64/AnnotationQueue.o"
+  },
+  "/private/var/www/html/pdf-reader/apple/Sources/PDFReaderCore/Localization.swift" : {
+    "index-unit-output-path" : "/PDFReaderApple.build/Release-iphoneos/PDFReaderCore-t.build/Objects-normal/arm64/Localization.o",
+    "llvm-bc" : "/var/www/html/pdf-reader/apple/build/DerivedDataRelease/Build/Intermediates.noindex/PDFReaderApple.build/Release-iphoneos/PDFReaderCore-t.build/Objects-normal/arm64/Localization.bc",
+    "object" : "/var/www/html/pdf-reader/apple/build/DerivedDataRelease/Build/Intermediates.noindex/PDFReaderApple.build/Release-iphoneos/PDFReaderCore-t.build/Objects-normal/arm64/Localization.o"
+  },
+  "/private/var/www/html/pdf-reader/apple/Sources/PDFReaderCore/MathFormatter.swift" : {
+    "index-unit-output-path" : "/PDFReaderApple.build/Release-iphoneos/PDFReaderCore-t.build/Objects-normal/arm64/MathFormatter.o",
+    "llvm-bc" : "/var/www/html/pdf-reader/apple/build/DerivedDataRelease/Build/Intermediates.noindex/PDFReaderApple.build/Release-iphoneos/PDFReaderCore-t.build/Objects-normal/arm64/MathFormatter.bc",
+    "object" : "/var/www/html/pdf-reader/apple/build/DerivedDataRelease/Build/Intermediates.noindex/PDFReaderApple.build/Release-iphoneos/PDFReaderCore-t.build/Objects-normal/arm64/MathFormatter.o"
+  },
+  "/private/var/www/html/pdf-reader/apple/Sources/PDFReaderCore/Models.swift" : {
+    "index-unit-output-path" : "/PDFReaderApple.build/Release-iphoneos/PDFReaderCore-t.build/Objects-normal/arm64/Models.o",
+    "llvm-bc" : "/var/www/html/pdf-reader/apple/build/DerivedDataRelease/Build/Intermediates.noindex/PDFReaderApple.build/Release-iphoneos/PDFReaderCore-t.build/Objects-normal/arm64/Models.bc",
+    "object" : "/var/www/html/pdf-reader/apple/build/DerivedDataRelease/Build/Intermediates.noindex/PDFReaderApple.build/Release-iphoneos/PDFReaderCore-t.build/Objects-normal/arm64/Models.o"
+  },
+  "/private/var/www/html/pdf-reader/apple/Sources/PDFReaderCore/PageCache.swift" : {
+    "index-unit-output-path" : "/PDFReaderApple.build/Release-iphoneos/PDFReaderCore-t.build/Objects-normal/arm64/PageCache.o",
+    "llvm-bc" : "/var/www/html/pdf-reader/apple/build/DerivedDataRelease/Build/Intermediates.noindex/PDFReaderApple.build/Release-iphoneos/PDFReaderCore-t.build/Objects-normal/arm64/PageCache.bc",
+    "object" : "/var/www/html/pdf-reader/apple/build/DerivedDataRelease/Build/Intermediates.noindex/PDFReaderApple.build/Release-iphoneos/PDFReaderCore-t.build/Objects-normal/arm64/PageCache.o"
+  },
+  "/private/var/www/html/pdf-reader/apple/Sources/PDFReaderCore/ReaderStore.swift" : {
+    "index-unit-output-path" : "/PDFReaderApple.build/Release-iphoneos/PDFReaderCore-t.build/Objects-normal/arm64/ReaderStore.o",
+    "llvm-bc" : "/var/www/html/pdf-reader/apple/build/DerivedDataRelease/Build/Intermediates.noindex/PDFReaderApple.build/Release-iphoneos/PDFReaderCore-t.build/Objects-normal/arm64/ReaderStore.bc",
+    "object" : "/var/www/html/pdf-reader/apple/build/DerivedDataRelease/Build/Intermediates.noindex/PDFReaderApple.build/Release-iphoneos/PDFReaderCore-t.build/Objects-normal/arm64/ReaderStore.o"
+  },
+  "/private/var/www/html/pdf-reader/apple/Sources/PDFReaderCore/ScrollSync.swift" : {
+    "index-unit-output-path" : "/PDFReaderApple.build/Release-iphoneos/PDFReaderCore-t.build/Objects-normal/arm64/ScrollSync.o",
+    "llvm-bc" : "/var/www/html/pdf-reader/apple/build/DerivedDataRelease/Build/Intermediates.noindex/PDFReaderApple.build/Release-iphoneos/PDFReaderCore-t.build/Objects-normal/arm64/ScrollSync.bc",
+    "object" : "/var/www/html/pdf-reader/apple/build/DerivedDataRelease/Build/Intermediates.noindex/PDFReaderApple.build/Release-iphoneos/PDFReaderCore-t.build/Objects-normal/arm64/ScrollSync.o"
+  },
+  "/private/var/www/html/pdf-reader/apple/Sources/PDFReaderCore/StoredZipArchive.swift" : {
+    "index-unit-output-path" : "/PDFReaderApple.build/Release-iphoneos/PDFReaderCore-t.build/Objects-normal/arm64/StoredZipArchive.o",
+    "llvm-bc" : "/var/www/html/pdf-reader/apple/build/DerivedDataRelease/Build/Intermediates.noindex/PDFReaderApple.build/Release-iphoneos/PDFReaderCore-t.build/Objects-normal/arm64/StoredZipArchive.bc",
+    "object" : "/var/www/html/pdf-reader/apple/build/DerivedDataRelease/Build/Intermediates.noindex/PDFReaderApple.build/Release-iphoneos/PDFReaderCore-t.build/Objects-normal/arm64/StoredZipArchive.o"
+  }
+}

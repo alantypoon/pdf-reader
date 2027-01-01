@@ -952,7 +952,7 @@ function SectionActionButtons({
         aria-label={_('downloadPdf')}
       >
         <svg viewBox="0 0 24 24" role="presentation" focusable="false">
-          <path d="M12 3v10.17l-3.59-3.58L7 11l5 5 5-5-1.41-1.41L12 13.17V3h-2zM6 19h12v-2H6v2z" />
+          <path d="M5 20h14v-2H5v2zM19 9h-4V3H9v6H5l7 7 7-7z" />
         </svg>
       </button>
       <button
@@ -967,7 +967,7 @@ function SectionActionButtons({
           {cacheStatus === 'cached' ? (
             <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z" />
           ) : (
-            <path d="M5 20h14v-2H5v2zM19 9h-4V3H9v6H5l7 7 7-7z" />
+            <path d="M12 3v10.17l-3.59-3.58L7 11l5 5 5-5-1.41-1.41L12 13.17V3h-2zM6 19h12v-2H6v2z" />
           )}
         </svg>
         {cacheStatus === 'partial' && <span className="cache-btn-dot" aria-hidden="true" />}
@@ -2718,17 +2718,14 @@ function App() {
           paper: pastPaperPaperType ? pastPaperPaperType.replace('paper-', '') : '',
           topic: pastPaperTopic,
         };
-      } else {
-        const downloadType = ppYearVisibleTypes[0];
-        if (downloadType) {
-          pastPaperDownload = {
-            mode: 'by-years',
-            subject: selectedBook,
-            lang: pastPaperLanguage,
-            year: pastPaperYear,
-            type: downloadType,
-          };
-        }
+      } else if (ppYearVisibleTypes.length > 0) {
+        pastPaperDownload = {
+          mode: 'by-years',
+          subject: selectedBook,
+          lang: pastPaperLanguage,
+          year: pastPaperYear,
+          types: [...ppYearVisibleTypes],
+        };
       }
     }
     return { downloadViews, cacheUrls, pastPaperDownload, resourceIds };
@@ -2810,6 +2807,46 @@ function App() {
       });
       return;
     }
+    const escapeHtml = (str) => String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const confirmItems = [];
+    downloadViews.forEach((viewId) => {
+      const label = _(getViewLabelKey(viewId));
+      confirmItems.push(`${label} (${selectedChapter || ''} §${selectedFile || ''})`);
+    });
+    resourceIds.forEach((id) => {
+      confirmItems.push(id);
+    });
+    if (pastPaperDownload) {
+      const langLabel = (pastPaperDownload.lang || 'en').toUpperCase();
+      if (pastPaperDownload.mode === 'by-years') {
+        const types = Array.isArray(pastPaperDownload.types) && pastPaperDownload.types.length
+          ? pastPaperDownload.types
+          : [pastPaperDownload.type || 'p1'];
+        types.forEach((tp) => {
+          const typeLabel = tp === 'p1' ? _('typeP1') : tp === 'p2' ? _('typeP2') : tp === 'ans' ? _('typeAns') : tp === 'per' ? _('typePer') : tp;
+          confirmItems.push(`${_('viewPastPaper')} (${pastPaperDownload.year} · ${langLabel} · ${typeLabel})`);
+        });
+      } else if (Array.isArray(pastPaperDownload.topics) && pastPaperDownload.topics.length) {
+        pastPaperDownload.topics.forEach(({ topic, paper }) => {
+          confirmItems.push(`${_('viewPastPaper')} (${paper ? `P${paper} · ` : ''}${topic} · ${langLabel})`);
+        });
+      } else {
+        confirmItems.push(`${_('viewPastPaper')} (${pastPaperDownload.paper ? `P${pastPaperDownload.paper} · ` : ''}${pastPaperDownload.topic || ''} · ${langLabel})`);
+      }
+    }
+    const itemsHtml = confirmItems.map((item) => `<li>${escapeHtml(item)}</li>`).join('');
+    const confirmResult = await Swal.fire({
+      icon: 'question',
+      title: _('confirmDownloadTitle'),
+      html: `<p style="margin-bottom:8px">${_('confirmDownloadMessage')}</p><ul style="text-align:left;margin:0 auto;padding-left:20px;max-width:360px">${itemsHtml}</ul>`,
+      showCancelButton: true,
+      confirmButtonText: _('downloadDocument'),
+      cancelButtonText: _('cancel'),
+      reverseButtons: true,
+      focusConfirm: true,
+    });
+    if (!confirmResult.isConfirmed) return;
+
     setDownloadBusy(true);
     setDownloadProgress({ total: 0, received: 0, phase: 'downloading' });
     try {
@@ -2839,7 +2876,10 @@ function App() {
           }
         } else {
           params.set('ppYear', pastPaperDownload.year || '');
-          params.set('ppType', pastPaperDownload.type || 'p1');
+          const types = Array.isArray(pastPaperDownload.types) && pastPaperDownload.types.length
+            ? pastPaperDownload.types
+            : [pastPaperDownload.type || 'p1'];
+          types.forEach((tp) => params.append('ppType', tp));
         }
       }
       const response = await fetch(`api/section-pdfs.zip?${params.toString()}`);

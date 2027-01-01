@@ -1,0 +1,12 @@
+Target dependency graph (5 targets)
+Target 'PDFReaderiPhone' in project 'PDFReader'
+➜ Explicit dependency on target 'PDFReaderSharedUI-product' in project 'PDFReaderApple'
+➜ Explicit dependency on target 'PDFReaderCore-product' in project 'PDFReaderApple'
+Target 'PDFReaderCore-product' in project 'PDFReaderApple'
+➜ Explicit dependency on target 'PDFReaderCore' in project 'PDFReaderApple'
+Target 'PDFReaderSharedUI-product' in project 'PDFReaderApple'
+➜ Explicit dependency on target 'PDFReaderSharedUI' in project 'PDFReaderApple'
+➜ Explicit dependency on target 'PDFReaderCore' in project 'PDFReaderApple'
+Target 'PDFReaderSharedUI' in project 'PDFReaderApple'
+➜ Explicit dependency on target 'PDFReaderCore' in project 'PDFReaderApple'
+Target 'PDFReaderCore' in project 'PDFReaderApple' (no dependencies)

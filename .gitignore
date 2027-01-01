@@ -18,3 +18,4 @@ _tmp_tpage/*
 _tmp_answer_audit_4a01.png
 public/index.html
 .playwright-profiles/
+apple/build/signing/
